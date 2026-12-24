@@ -1,0 +1,72 @@
+[package]
+name = "mb-hub"
+description = "MagpieBox hub server: API, scheduler, catalog, vault, peers and web UI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1.0.104"
+argon2 = "0.6.0"
+askama = "0.16.1"
+axum = { version = "0.8", features = ["macros"] }
+base64 = "0.23.1"
+chacha20poly1305 = "0.11.0"
+clap = { version = "4.6.7", features = ["derive", "env"] }
+data-encoding = "2.11.1"
+ed25519-dalek = "2.2"
+futures-util = "0.3.34"
+getrandom = "0.4.3"
+hex = "0.4.3"
+hmac = "0.13.0"
+http-body-util = "0.1.5"
+hyper = { version = "1.12.0", features = ["http1", "http2", "server", "client"] }
+hyper-util = { version = "0.1.21", features = ["tokio", "server-auto", "service"] }
+jiff = "0.2.38"
+qrcode = { version = "0.14.1", default-features = false }
+rcgen = { version = "0.14.10", default-features = false, features = ["pem", "ring", "crypto", "x509-parser"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "http2", "stream"] }
+rusqlite = { version = "0.41.1", features = ["bundled"] }
+rust-embed = "8.13.0"
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls-platform-verifier = "0.7.1"
+rustls-webpki = { version = "0.103.16", default-features = false, features = ["alloc"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha1 = "0.11.0"
+sha2 = "0.11.1"
+subtle = "2.6.1"
+thiserror = "2.0.21"
+time = { version = "0.3.55", features = ["serde", "formatting", "parsing", "macros"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync", "fs", "process", "io-util"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12", "logging"] }
+tokio-stream = { version = "0.1.19", features = ["sync"] }
+toml = "1.1.8"
+tower = "0.5.3"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["json", "env-filter"] }
+uuid = { version = "1.29.0", features = ["v7", "serde", "v4"] }
+mb-core = { version = "1.2.0", path = "../mb-core" }
+mb-disk = { version = "1.2.0", path = "../mb-disk" }
+mb-notify = { version = "1.2.0", path = "../mb-notify" }
+mb-planner = { version = "1.2.0", path = "../mb-planner" }
+mb-proto = { version = "1.2.0", path = "../mb-proto" }
+mb-restic = { version = "1.2.0", path = "../mb-restic" }
+mb-db = { version = "1.2.0", path = "../mb-db" }
+zeroize = "1.9.1"
+nix = { version = "0.31.3", features = ["signal", "net", "process", "user"] }
+
+[dev-dependencies]
+proptest = "1.9.0"
+mb-agent = { version = "1.2.0", path = "../mb-agent" }
+x509-parser = "0.18.1"
+mb-planner = { version = "1.2.0", path = "../mb-planner" }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls-no-provider", "cookies", "form", "http2", "stream"] }
+tempfile = "3.27.0"
+time = "0.3.55"

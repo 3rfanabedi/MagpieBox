@@ -1,0 +1,14 @@
+{% extends "auth_base.html" %}
+{% block content %}
+<form class="mb-login-card" method="post" action="/login">
+  {% include "mark.svg" %}
+  <div><div class="app-auth-title">Sign in to {{ page.site }}</div>
+    <div class="mb-mono mb-t3 app-auth-sub">MagpieBox {{ page.version }} · vault {{ page.vault }}</div></div>
+  {% if let Some(e) = page.err %}<div class="mb-alert mb-tone-danger" role="alert"><div class="mb-alert-body"><div class="mb-alert-title">{{ e }}</div></div></div>{% endif %}
+  {% if let Some(m) = page.msg %}<div class="mb-alert mb-tone-good" role="status"><div class="mb-alert-body"><div class="mb-alert-title">{{ m }}</div></div></div>{% endif %}
+  <div class="mb-field"><label for="u">Username</label><input id="u" class="mb-input" name="username" required autocomplete="username" autofocus></div>
+  <div class="mb-field"><label for="p">Password</label><input id="p" class="mb-input" type="password" name="password" required autocomplete="current-password"></div>
+  <button class="mb-btn mb-btn-primary app-auth-btn">Sign in</button>
+  <div class="mb-t3 app-auth-note">If two-factor sign-in is on, the code is asked next.</div>
+</form>
+{% endblock %}

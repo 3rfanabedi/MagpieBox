@@ -1,0 +1,147 @@
+name: CI
+
+# Started by hand only (Actions › CI › Run workflow): the repository is
+# private and its free Actions minutes are limited. Every change is tested
+# on the development machine before it is pushed.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  rust:
+    name: Rust (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            restic_sha256: 98f6dd8bf5b59058d04bfd8dab58e196cc2a680666ccee90275a3b722374438e
+            rclone_sha256: 349ac8fba6ff65d6247043f1750cdcb518ec5d500ef91463a10d37c0ccdf3702
+            rest_server_sha256: b7f357628a2cf9bdbce56a44b0ae7125de79b72af55b232a5c1aec3f732f3a49
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            restic_sha256: ce18179c25dc5f2e33e3c233ba1e580f9de1a4566d2977e8d9600210363ec209
+            rclone_sha256: 7e1e8d69654941b7b7df84ee74c5f7fb09cce7d5496947fb7bf16b55ff427d10
+            rest_server_sha256: 21b19d1d96de99ee6e02af5da6418c8e8559a4a81850916108b184b926d2c6fd
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust toolchain (from rust-toolchain.toml)
+        run: |
+          command -v rustup || curl -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" show active-toolchain || "$HOME/.cargo/bin/rustup" toolchain install
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked
+      - name: Install restic (pinned, checksum verified)
+        env:
+          RESTIC_VERSION: 0.18.0
+          RESTIC_SHA256: ${{ matrix.restic_sha256 }}
+        run: |
+          f="restic_${RESTIC_VERSION}_linux_${{ matrix.arch }}.bz2"
+          curl -sSfLO "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/$f"
+          echo "${RESTIC_SHA256}  $f" | sha256sum -c -
+          bunzip2 "$f" && install -m 0755 "${f%.bz2}" "$RUNNER_TEMP/restic"
+          "$RUNNER_TEMP/restic" version
+      - name: Install rclone and rest-server (pinned, checksums verified)
+        env:
+          MB_RCLONE_RELEASE: 1.75.2
+          MB_RCLONE_SHA256: ${{ matrix.rclone_sha256 }}
+          REST_SERVER_VERSION: 0.13.0
+          REST_SERVER_SHA256: ${{ matrix.rest_server_sha256 }}
+        run: |
+          # Not RCLONE_*: rclone reads every RCLONE_* variable as a flag.
+          f="rclone-v${MB_RCLONE_RELEASE}-linux-${{ matrix.arch }}.zip"
+          curl -sSfLO "https://downloads.rclone.org/v${MB_RCLONE_RELEASE}/$f"
+          echo "${MB_RCLONE_SHA256}  $f" | sha256sum -c -
+          unzip -q -j "$f" "${f%.zip}/rclone" -d .
+          install -m 0755 rclone "$RUNNER_TEMP/rclone"
+          "$RUNNER_TEMP/rclone" version
+          f="rest-server_${REST_SERVER_VERSION}_linux_${{ matrix.arch }}.tar.gz"
+          curl -sSfLO "https://github.com/restic/rest-server/releases/download/v${REST_SERVER_VERSION}/$f"
+          echo "${REST_SERVER_SHA256}  $f" | sha256sum -c -
+          tar -xzf "$f" "${f%.tar.gz}/rest-server"
+          install -m 0755 "${f%.tar.gz}/rest-server" "$RUNNER_TEMP/rest-server"
+          "$RUNNER_TEMP/rest-server" --version
+      # mb-db builds commands with the tools' absolute paths.
+      - run: sudo apt-get update && sudo apt-get install -y postgresql-client mariadb-client sqlite3 redis-tools
+      # The UI test drives whichever Chromium build the runner has (Google
+      # Chrome is preinstalled on GitHub's amd64 images); required on amd64.
+      - name: Find Chromium for the UI test
+        run: |
+          for c in chromium google-chrome chromium-browser; do
+            if p=$(command -v "$c"); then echo "MB_TEST_CHROMIUM=$p" >> "$GITHUB_ENV"; echo "using $p"; break; fi
+          done
+          if [ "${{ matrix.arch }}" = amd64 ]; then echo "MB_REQUIRE_CHROMIUM=1" >> "$GITHUB_ENV"; fi
+      # The web UI has no build step: at least every file must parse.
+      - name: UI scripts parse
+        run: for f in crates/mb-hub/ui/app/*.js; do node --check "$f"; done
+      # SFTP (sshd) and rclone mount (FUSE) need root and are skipped here;
+      # they run on the hub VM.
+      - run: cargo test --workspace --locked
+        env:
+          MB_TEST_RESTIC: ${{ runner.temp }}/restic
+          MB_REQUIRE_RESTIC: "1"
+          MB_TEST_RCLONE: ${{ runner.temp }}/rclone
+          MB_TEST_REST_SERVER: ${{ runner.temp }}/rest-server
+          MB_REQUIRE_CONNECTION_TOOLS: "1"
+
+  windows-agent:
+    name: Windows agent (cross-built, MSI)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust toolchain (from rust-toolchain.toml)
+        run: |
+          command -v rustup || curl -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" show active-toolchain || "$HOME/.cargo/bin/rustup" toolchain install
+          "$HOME/.cargo/bin/rustup" target add x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64-posix wixl msitools unzip
+      - run: cargo clippy -p mb-agent -p mb-restic --target x86_64-pc-windows-gnu --locked
+      - run: ./scripts/build-windows-agent.sh
+
+  scripts:
+    name: Shell scripts (shellcheck)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get update && sudo apt-get install -y shellcheck
+      - run: shellcheck packaging/install.sh scripts/build-release.sh packaging/iso/build-iso.sh packaging/iso/firstboot.sh
+
+  deny:
+    name: cargo-deny (licences, advisories, sources)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+        with:
+          command: check
+
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-24.04
+    env:
+      GITLEAKS_VERSION: 8.30.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Install gitleaks (checksum verified)
+        run: |
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfLO "$base/$tarball"
+          curl -sSfLO "$base/gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          grep " ${tarball}\$" "gitleaks_${GITLEAKS_VERSION}_checksums.txt" | sha256sum -c -
+          tar -xzf "$tarball" gitleaks
+      - run: ./gitleaks git --redact --verbose .

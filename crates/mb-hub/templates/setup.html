@@ -1,0 +1,55 @@
+{% extends "auth_base.html" %}
+{% block content %}
+<form class="mb-login-card app-setup" method="post" action="/setup">
+  {% include "mark.svg" %}
+  <div><div class="app-auth-title">Set up MagpieBox</div>
+    <div class="mb-mono mb-t3 app-auth-sub">site {{ page.site }} · MagpieBox {{ page.version }}</div></div>
+  {% if let Some(e) = page.err %}<div class="mb-alert mb-tone-danger" role="alert"><div class="mb-alert-body"><div class="mb-alert-title">{{ e }}</div></div></div>{% endif %}
+  <details class="app-help-block app-setup-help"><summary class="app-help-link">How does the setup work?</summary><div class="app-help" role="note">This page appears only once, on a new hub. It does three things:
+1. Proves you are allowed to set up this hub (the setup token).
+2. Creates the first administrator: the account you sign in with.
+3. Creates the vault, which keeps every backup password encrypted.
+It takes about a minute. Afterwards the token stops working and this page sends you to the sign-in page.</div></details>
+  <div class="mb-field"><label for="t">Setup token</label>
+    <input id="t" class="mb-input" name="token" required autocomplete="off" spellcheck="false" autofocus>
+    <span class="mb-hint">Shown on the hub's screen after an ISO install, and in <code>{{ token_path }}</code> on the hub (readable by root only).</span>
+    <details class="app-help-block app-setup-help"><summary class="app-help-link">Where do I find the setup token?</summary><div class="app-help" role="note">The token is a one-time code made by the hub when it was installed. Find it in one of these places:
+• <b>Installed from the ISO:</b> on the hub machine's screen (console), under the address.
+• <b>Installed with install.sh:</b> in the last lines the script printed.
+• <b>On the hub, as root:</b> <code>cat {{ token_path }}</code>
+• The hub's log says which file holds it: <code>journalctl -u mb-hub | grep -i token</code>
+Copy it exactly; spaces at the ends are ignored. It works only until the setup is finished.</div></details></div>
+  <div class="mb-eyebrow">Administrator</div>
+  <details class="app-help-block app-setup-help"><summary class="app-help-link">What is this account?</summary><div class="app-help" role="note">The first administrator. You sign in with this username and password; it can do everything, including adding more users later (Settings › Users) with the viewer, operator or admin role.
+Choose a password of at least 12 characters that you do not use elsewhere. After the setup, turn on two-factor sign-in under Settings › My account.</div></details>
+    <div class="mb-field"><label for="u">Username</label><input id="u" class="mb-input" name="username" required minlength="3" maxlength="64" autocomplete="username"></div>
+  <div class="mb-field"><label for="p1">Password</label><input id="p1" class="mb-input" type="password" name="password" required minlength="12" autocomplete="new-password"><span class="mb-hint">At least 12 characters.</span></div>
+  <div class="mb-field"><label for="p2">Repeat password</label><input id="p2" class="mb-input" type="password" name="password2" required minlength="12" autocomplete="new-password"></div>
+  <div class="mb-eyebrow">Vault</div>
+  <p class="mb-t2 app-setup-text">The vault protects repository passwords. Its passphrase is also your <strong>recovery key</strong>: write it down and keep it offline. Without it, a lost hub cannot decrypt its backups' passwords.</p>
+  <details class="app-help-block app-setup-help"><summary class="app-help-link">What is the vault passphrase, and how is it different from the password?</summary><div class="app-help" role="note">The <b>password</b> signs you in. The <b>vault passphrase</b> encrypts the secrets the hub keeps: every backup's restic password and the logins for your storage.
+• Use a different one from the password, at least 12 characters (a few random words is good).
+• <b>Write it down</b> and keep it offline, e.g. with the Recovery Kit. You need it to unlock the vault if you choose "Ask for the passphrase", and to change vault settings.
+• If the hub is lost, the Recovery Kit (Settings › Recovery Kit, print it after creating your jobs) has every backup password and the hub's recovery code, so your backups stay readable.</div></details>
+    <div class="mb-field"><label for="v1">Vault passphrase</label><input id="v1" class="mb-input" type="password" name="passphrase" required minlength="12" autocomplete="off"><span class="mb-hint">At least 12 characters, different from the password.</span></div>
+  <div class="mb-field"><label for="v2">Repeat passphrase</label><input id="v2" class="mb-input" type="password" name="passphrase2" required minlength="12" autocomplete="off"></div>
+  <fieldset class="app-choice"><legend class="mb-eyebrow">After a reboot</legend>
+    <label><input type="radio" name="mode" value="auto_unlock" checked>
+      <span><b>Unlock automatically</b> (recommended for unattended backups). A key file on the hub unlocks the vault at start-up; anyone with the hub's disk can read the repository passwords.</span></label>
+    <label><input type="radio" name="mode" value="passphrase_only">
+      <span><b>Ask for the passphrase.</b> Nothing on the hub's disk can unlock the vault; after every reboot an admin unlocks it before backups can run.</span></label>
+    <details class="app-help-block app-setup-help"><summary class="app-help-link">Which one should I choose?</summary><div class="app-help" role="note"><b>Unlock automatically</b>: choose this if the hub must run backups on its own, e.g. after a power cut. The risk: someone who steals the hub's disk can read the backup passwords.
+<b>Ask for the passphrase</b>: choose this if the hub is in a place where it could be stolen. After every reboot, backups wait until an admin signs in and enters the passphrase (you get a "vault locked" notification).
+Not sure? Choose <b>Unlock automatically</b>. You can change it later in Settings › Vault.</div></details>
+  </fieldset>
+  <details class="app-help-block app-setup-help"><summary class="app-help-link">What comes after "Finish setup"?</summary><div class="app-help" role="note">You are signed in and taken to the hub. Then, in this order:
+1. <b>Settings › My account</b>: turn on two-factor sign-in.
+2. <b>Notifications</b>: add a channel (email, Telegram, ntfy, …) and send a test.
+3. <b>Devices</b>: allow the USB port your backup disks use, plug in a disk, approve and format it.
+4. <b>Disks › Add storage</b> (optional): a NAS, SFTP, S3 or cloud drive.
+5. <b>Backup jobs</b>: what to back up, where, and when.
+6. <b>Settings › Recovery Kit</b>: print it and keep it offline.
+The full guide: <a href="https://github.com/3rfanabedi/MagpieBox/blob/main/docs/guide/install.md#first-setup" target="_blank" rel="noopener">docs/guide/install.md</a>.</div></details>
+    <button class="mb-btn mb-btn-primary app-auth-btn">Finish setup</button>
+</form>
+{% endblock %}

@@ -1,0 +1,414 @@
+/* Additions for the hub app on top of the design system (ui/ds/bundle.css). */
+html, body, #root { height: 100%; }
+body { background: var(--bg); }
+.app-back { font-size: 12px; }
+.app-back a { color: var(--text-2); text-decoration: none; }
+.app-back a:hover { color: var(--text); }
+.app-form { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-3); }
+.app-search { width: min(280px, 60vw); height: var(--control-sm); font-size: 12px; }
+select.mb-input { font-family: var(--font-sans); }
+.app-linked tbody tr { cursor: pointer; }
+.app-table td a, .mb-kv a { color: var(--accent-text); text-decoration: none; }
+.app-table td a:hover { text-decoration: underline; }
+.mb-table tr[aria-selected="true"] td { background: var(--surface-3); }
+.mb-kv dd { white-space: pre-line; }
+.app-log .mb-event-msg { font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mb-card-body > .mb-alert + *, .mb-card-body > * + .mb-alert { margin-top: var(--space-3); }
+.mb-card-body > .mb-kv { margin-top: var(--space-3); }
+/* Sign-in pages (server-rendered; no inline styles under the hub's CSP). */
+.app-auth { min-height: 100vh; }
+.app-auth .mb-login { min-height: 100vh; }
+.app-logo-word { font-size: 18px; }
+.app-shelf { width: 100%; max-width: 440px; }
+.app-shelf .s { fill: var(--surface-3); stroke: var(--border); }
+.app-shelf .a { fill: var(--accent); }
+.app-shelf line { stroke: var(--border-control); }
+.app-tagline { font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -.02em; }
+.app-tagline-sub { margin-top: 6px; }
+.app-auth-title { font-size: 18px; font-weight: 600; }
+.app-auth-sub { font-size: 11.5px; }
+.app-auth-btn { width: 100%; height: 36px; justify-content: center; }
+.app-auth-note { font-size: 12px; }
+.app-setup { width: min(460px, 100%); padding: var(--space-8) 0; }
+.app-setup-text { margin: 0; font-size: 12.5px; }
+.app-choice { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.app-choice label { display: flex; gap: var(--space-2); align-items: flex-start; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); font-size: 12.5px; color: var(--text-2); cursor: pointer; }
+.app-choice label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.app-choice b { color: var(--text); font-weight: 600; }
+.app-choice input { margin-top: 2px; accent-color: var(--accent); }
+.mb-login-form { overflow-y: auto; }
+/* Forms */
+.app-form-dialog { margin-top: 0; }
+.app-textarea { height: auto; padding: 8px 10px; line-height: 18px; resize: vertical; }
+.app-check { display: flex; gap: var(--space-2); align-items: flex-start; font-size: 12.5px; color: var(--text); cursor: pointer; }
+.app-check input { margin-top: 3px; accent-color: var(--accent); }
+.app-check small { display: block; color: var(--text-3); font-size: 11.5px; }
+.app-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+@media (max-width: 600px) { .app-grid2 { grid-template-columns: 1fr; } }
+.app-secret { padding: 10px 12px; border: 1px solid var(--border-control); border-radius: var(--radius-md); background: var(--sunken); font-size: 12px; overflow-wrap: anywhere; white-space: pre-wrap; user-select: all; }
+.app-dialog .mb-dialog-body { max-height: min(70vh, 640px); overflow-y: auto; }
+.app-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--space-2); }
+.app-kind { text-align: left; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--text); cursor: pointer; font: inherit; display: flex; flex-direction: column; gap: 4px; }
+.app-kind:hover { border-color: var(--border-control); background: var(--surface-2); }
+.app-kind[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.app-kind small { color: var(--text-3); font-size: 11.5px; }
+.app-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-3); }
+.app-section-title { margin: var(--space-4) 0 var(--space-2); }
+
+/* Backup-time estimate on a source's "Back up now" card. */
+.app-estimate { margin-bottom: var(--space-3); }
+.app-estimate p { margin: 0 0 4px; }
+
+/* Help: a "?" beside a label, an unfolding explanation. */
+.app-label { display: flex; align-items: center; gap: 6px; }
+.app-help-btn { width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1px solid var(--border-control); background: var(--surface-2); color: var(--text-2); font: 600 11px/16px var(--font-sans); cursor: pointer; flex: none; }
+.app-help-btn:hover, .app-help-btn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent-text); }
+.app-help { margin: 4px 0; padding: 8px 10px; border-left: 2px solid var(--accent); background: var(--sunken); border-radius: var(--radius-sm); font-size: 12px; line-height: 18px; color: var(--text-2); white-space: pre-line; }
+.app-help code { font-size: 11.5px; }
+.app-help-link { border: 0; background: none; padding: 0; color: var(--accent-text); font: 500 12px var(--font-sans); cursor: pointer; display: inline-flex; align-items: center; }
+.app-help-block { margin-bottom: var(--space-2); }
+/* Wizard: the step rail. */
+.app-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.app-step button { width: 100%; display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 8px; border: 1px solid transparent; border-radius: var(--radius-md); background: none; color: var(--text-3); font: inherit; cursor: pointer; }
+.app-step button:disabled { cursor: default; }
+.app-step.is-done button { color: var(--text-2); }
+.app-step.is-done button:hover { background: var(--surface-2); }
+.app-step.is-current button { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
+.app-step-n { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--border-control); display: inline-flex; align-items: center; justify-content: center; font: 600 11px var(--font-mono); }
+.app-step.is-done .app-step-n { background: var(--good-soft, var(--surface-3)); border-color: var(--good, var(--border-control)); color: var(--good, var(--text)); }
+.app-step.is-current .app-step-n { border-color: var(--accent); color: var(--accent-text); }
+.app-step-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.app-step-text b { font-weight: 600; font-size: 12.5px; }
+.app-step-text small { font-size: 11.5px; color: var(--text-3); overflow-wrap: anywhere; }
+.app-wizard-nav { align-items: center; border-top: 1px solid var(--border); padding-top: var(--space-3); }
+/* Folder tree. */
+.app-tree { list-style: none; margin: 0; padding: 0; font-size: 12.5px; }
+.app-tree .app-tree { padding-left: 18px; }
+.app-tree-row { display: flex; align-items: center; gap: 6px; padding: 3px 0; min-width: 0; }
+.app-tree-row .mb-t3 { margin-left: auto; font-family: var(--font-mono); font-size: 11.5px; }
+.app-tree-toggle { width: 18px; height: 18px; padding: 0; border: 0; background: none; color: var(--text-2); cursor: pointer; flex: none; }
+.app-tree-toggle:disabled { visibility: hidden; }
+.app-tree-name { overflow-wrap: anywhere; }
+.app-tree-box { max-height: 420px; overflow: auto; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--sunken); }
+.app-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.app-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; border: 1px solid var(--border-control); border-radius: 999px; font: 12px var(--font-mono); background: var(--surface-2); }
+.app-chip button { border: 0; background: none; color: var(--text-2); cursor: pointer; padding: 0 4px; }
+/* A test's findings. */
+.app-findings { margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 20px; }
+.app-source-row td:first-child b { display: block; }
+/* Sources: which jobs use each, and the reminder when storage also keeps backups. */
+.app-source-row td:first-child a { color: inherit; }
+.app-also { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); }
+.app-pick-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.app-pick-list > li { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+.app-usage { display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; }
+/* A primary button that is a link keeps the text colour of a button. */
+.mb a.mb-btn-primary, .mb a.mb-btn-primary:hover, .mb a.mb-btn-primary:visited { color: var(--on-accent); }
+.mb a.mb-btn { text-decoration: none; }
+/* Find a file (Snapshots page): job, name and button in one row. */
+.app-find { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(200px, 2fr) auto; gap: 12px; align-items: end; }
+.app-find-pad { padding: 12px 16px; }
+@media (max-width: 700px) { .app-find { grid-template-columns: 1fr; } }
+/* Recovery Kit: a sheet over the page, printed alone. */
+.app-kit { position: fixed; inset: 0; z-index: 100; overflow: auto; background: var(--sunken); padding: 16px; }
+.app-kit-bar { display: flex; gap: 8px; justify-content: flex-end; max-width: 820px; margin: 0 auto 12px; }
+.app-kit-page { max-width: 820px; margin: 0 auto; background: #fff; color: #111; padding: 32px; border-radius: var(--radius-lg); font-size: 13px; line-height: 1.5; }
+.app-kit-page h1 { font-size: 22px; margin: 0 0 4px; }
+.app-kit-page h2 { font-size: 16px; margin: 20px 0 6px; }
+.app-kit-page h3 { font-size: 14px; margin: 0 0 4px; }
+.app-kit-page code { font-family: var(--font-mono, monospace); word-break: break-all; }
+.app-kit-page table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+.app-kit-page th, .app-kit-page td { text-align: left; border-bottom: 1px solid #ccc; padding: 4px 6px; vertical-align: top; }
+.app-kit-page .mb-t3 { color: #555; }
+.app-kit-warn { border: 2px solid #b00; padding: 8px 12px; margin: 12px 0; font-weight: 600; }
+.app-kit-job { break-inside: avoid; border-top: 1px solid #999; padding-top: 10px; margin-top: 14px; }
+.app-kit-pw { font-size: 15px; font-weight: 600; letter-spacing: .02em; }
+body.app-kit-open { overflow: hidden; }
+@media (max-width: 700px) { .app-kit-page { padding: 16px; } }
+@media print {
+  body.app-kit-open #root { display: none !important; }
+  body.app-kit-open .app-kit { position: static; padding: 0; background: #fff; overflow: visible; }
+  .app-kit-bar { display: none !important; }
+  .app-kit-page { max-width: none; padding: 0; border-radius: 0; }
+}
+
+/* Plug-in assistant: one big instruction, then the steps. */
+.app-plug-big { font-size: 22px; font-weight: 650; line-height: 1.25; margin: 4px 0 8px; }
+.app-plug-safe { display: flex; gap: 12px; align-items: center; padding: 14px 16px; border-radius: var(--radius-md); background: var(--good-soft); color: var(--text); border: 1px solid var(--good); font-size: 15px; margin-bottom: 8px; }
+.app-plug-safe b { font-size: 20px; }
+.app-plug-wait { margin-top: 8px; color: var(--text-2); }
+.app-plug-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.app-plug-list li { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.app-plug-jobs { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 6px; }
+.app-plug-steps { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 4px; }
+.app-plug-step { display: grid; grid-template-columns: 28px 1fr; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); }
+.app-plug-step:first-child { border-top: 0; }
+.app-plug-step-mark { width: 24px; height: 24px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 12px; border: 1px solid var(--border-control); }
+.app-plug-step.is-done .app-plug-step-mark { background: var(--good); border-color: transparent; color: var(--on-accent); }
+.app-plug-step.is-now .app-plug-step-mark { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+.app-plug-step.is-todo b { color: var(--text-3); font-weight: 500; }
+.app-plug-step-text { margin-top: 4px; font-size: 13px; line-height: 1.5; }
+@media (max-width: 700px) { .app-plug-big { font-size: 19px; } }
+
+/* Calendar (Schedules page): 7 days a row, one column on a phone. */
+.app-cal { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.app-cal-day { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 6px 8px; min-height: 92px; font-size: 12px; background: var(--surface); min-width: 0; }
+.app-cal-day.is-weekend { background: var(--surface-2); }
+.app-cal-day.is-today { border-color: var(--accent); }
+.app-cal-day ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 3px; }
+.app-cal-day li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-cal-day li svg { vertical-align: -2px; margin-left: 3px; color: var(--text-3); }
+.app-cal-date { margin-bottom: 2px; }
+.app-cal-req { display: block; margin-top: 2px; color: var(--warning); font-weight: 600; }
+@media (max-width: 900px) { .app-cal { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .app-cal { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; } .app-cal-day { min-height: 0; padding: 6px; } .app-cal-day li { font-size: 11.5px; } }
+
+/* Shelf (Disks page): one tile per USB disk. */
+.app-shelf { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.app-shelf-disk { border: 1px solid var(--border); border-left-width: 4px; border-radius: var(--radius-md); padding: 8px 10px; display: grid; gap: 4px; align-content: start; background: var(--surface-2); }
+.app-shelf-disk.is-in { border-left-color: var(--good); }
+.app-shelf-disk.is-asked { border-left-color: var(--warning); }
+.app-shelf-name { font-family: var(--font-mono); font-size: 17px; font-weight: 700; color: var(--text); text-decoration: none; }
+.app-shelf-bar { height: 6px; border-radius: 3px; background: var(--sunken); overflow: hidden; }
+.app-shelf-bar i { display: block; height: 100%; background: var(--accent); }
+
+/* Federation: the pairing code, and one shared destination per row. */
+.app-code { font-family: var(--font-mono); font-size: 34px; font-weight: 700; letter-spacing: .08em; text-align: center; padding: 12px; border: 2px dashed var(--accent); border-radius: var(--radius-md); }
+.app-share { border-top: 1px solid var(--border); padding-top: 8px; display: grid; gap: 6px; }
+/* Copies (Phase 8): one chip per copy; a copy that does not count is struck
+   out with its reason. */
+.app-copies { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.app-nowrap { white-space: nowrap; }
+.app-copy { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; line-height: 20px; max-width: 100%; }
+.app-copy.is-out > a { text-decoration: line-through; color: var(--text-3); }
+.app-copy-why { color: var(--warning); font-size: 11.5px; }
+.app-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.app-row-fields { display: grid; grid-template-columns: 1fr 110px; gap: 8px; align-items: end; }
+@media (max-width: 700px) { .app-grid-2 { grid-template-columns: 1fr; } }
+.app-find-1 { grid-template-columns: minmax(200px, 1fr) auto; }
+@media (max-width: 700px) { .app-find-1 { grid-template-columns: 1fr; } }
+.app-setup-help summary { list-style: none; }
+.app-setup-help summary::-webkit-details-marker { display: none; }
+.app-setup-help summary::before { content: "?"; display: inline-block; width: 16px; height: 16px; margin-right: 6px; border-radius: 50%; border: 1px solid var(--border-control); text-align: center; font: 600 10px/14px var(--font-sans); }
+.app-setup-help[open] summary { margin-bottom: 4px; }
+.app-setup-help a { color: var(--accent-text); }
+.app-qr { display: block; width: 200px; height: 200px; margin: 4px auto 8px; border-radius: var(--radius-sm); image-rendering: pixelated; }
+
+/* Area sub-menus (tabs) and summary tiles */
+.app-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); }
+.app-tile { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); text-decoration: none; min-width: 0; }
+.app-tile:hover { border-color: var(--border-control); background: var(--surface-2); }
+.app-tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.app-tile-icon { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--sunken); color: var(--text-2); }
+.app-tile.is-good .app-tile-icon { background: var(--good-soft); color: var(--good); }
+.app-tile.is-warning .app-tile-icon { background: var(--warning-soft); color: var(--warning); }
+.app-tile.is-danger .app-tile-icon { background: var(--danger-soft); color: var(--danger); }
+.app-tile.is-info .app-tile-icon { background: var(--info-soft); color: var(--info); }
+.app-tile.is-info { border-color: var(--info); }
+.app-tile-text { display: grid; min-width: 0; }
+.app-tile-value { color: var(--text); font: 700 20px/1.2 var(--font-sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app-tile-label { font-size: 12.5px; color: var(--text-2); }
+.app-tile-sub { font-size: 11.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app-ring { width: 44px; height: 44px; flex: none; }
+.app-ring-bg { fill: none; stroke: var(--sunken); stroke-width: 5; }
+.app-ring-fg { fill: none; stroke: var(--accent); stroke-width: 5; stroke-linecap: round; }
+.app-ring.is-good .app-ring-fg { stroke: var(--good); }
+.app-ring.is-warning .app-ring-fg { stroke: var(--warning); }
+.app-ring.is-danger .app-ring-fg { stroke: var(--danger); }
+.app-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+a.app-tab, .app-tab { display: inline-flex; align-items: center; gap: 6px; padding: 9px 12px; color: var(--text-2); text-decoration: none; font: 500 13px var(--font-sans); white-space: nowrap; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+a.app-tab:hover { color: var(--text); }
+a.app-tab.is-on { color: var(--accent-text); border-bottom-color: var(--accent); font-weight: 600; }
+.app-tab:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.app-tab-count { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--sunken); color: var(--text-2); font: 600 11px/18px var(--font-sans); text-align: center; }
+.app-tab-count.is-warning { background: var(--warning-soft); color: var(--warning); }
+.app-tab-count.is-danger { background: var(--danger-soft); color: var(--danger); }
+.app-tab-count.is-info { background: var(--info-soft); color: var(--info); }
+.app-embed > .mb-bento { padding: 0; }
+.app-disk-tiles { max-width: none; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.app-disk-tiles .app-shelf-disk { padding: 10px 12px; gap: 6px; }
+.app-disk-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
+.app-shelf-disk.is-bad { border-left-color: var(--danger); }
+.app-shelf-disk.is-retired { opacity: .65; }
+.app-store-name { font-family: var(--font-sans); font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-store-where { overflow-wrap: anywhere; }
+.app-labels { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.app-labels li { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); }
+.app-labels img { width: 100%; height: auto; background: #fff; border-radius: var(--radius-xs); border: 1px solid var(--border); }
+.app-labels .mb-row { justify-content: space-between; }
+@media (max-width: 640px) { .app-tiles { grid-template-columns: 1fr 1fr; gap: 8px; } .app-tile { padding: 10px; gap: 8px; } .app-ring, .app-tile-icon { width: 34px; height: 34px; } .app-tile-value { font-size: 16px; } }
+.app-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.app-toolbar .mb-filters { flex-wrap: wrap; }
+.app-toolbar .mb-chip { white-space: nowrap; }
+.app-disk-head { flex-wrap: wrap; }
+.app-shelf-name { white-space: nowrap; }
+.app-bars { width: 44px; height: 44px; flex: none; }
+.app-bars rect { fill: var(--accent); }
+.app-bars.is-warning rect { fill: var(--warning); }
+.app-bars.is-danger rect { fill: var(--danger); }
+.app-settings { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--space-4); align-items: start; }
+.app-tabs-v { flex-direction: column; border-bottom: 0; border-right: 1px solid var(--border); gap: 2px; padding-right: 8px; position: sticky; top: calc(var(--topbar-height) + 12px); }
+.app-tabs-v a.app-tab { border-bottom: 0; margin-bottom: 0; border-radius: var(--radius-sm); padding: 8px 10px; }
+.app-tabs-v a.app-tab.is-on { background: var(--accent-soft); }
+.app-tabs-v .app-tab-count { margin-left: auto; }
+.app-settings-body > .mb-bento { padding: 0; }
+@media (max-width: 760px) { .app-settings { grid-template-columns: minmax(0, 1fr); } .app-tabs-v { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--border); position: static; padding-right: 0; } .app-tabs-v a.app-tab.is-on { background: none; border-bottom: 2px solid var(--accent); border-radius: 0; } }
+.app-overview-band { margin-bottom: var(--space-3); }
+
+/* ------------------------------------------------------------ phones */
+/* A single hub: the link drawing has nothing to link; the list says it. */
+.app-topo-solo .mb-topo { display: none; }
+/* Long page titles give way to the hub selector instead of running under it. */
+.mb-crumb { flex: 0 1 auto; }
+.mb-crumb h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Card headers: actions move to their own line when they do not fit. */
+@container (max-width: 480px) {
+  .mb-card-head { flex-wrap: wrap; row-gap: 6px; }
+  .mb-card-meta { flex: 1 1 40px; }
+  .mb-card-actions { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
+  .mb-card-actions select, .mb-card-actions .mb-select { max-width: 100%; }
+}
+/* Tables become cards: the first cell is the title, the others show
+   their column name above the value, two to a line. */
+@container (max-width: 640px) {
+  .app-table tr { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; padding: 12px var(--space-4); }
+  .app-table td { min-width: 0; overflow-wrap: anywhere; text-align: left; }
+  .app-table td.r { text-align: left; }
+  .app-table td:first-child, .app-table td:not([data-label]), .app-table td:last-child:nth-child(even) { grid-column: 1 / -1; }
+  .app-table td[data-label]:not(:first-child)::before { content: attr(data-label); display: block; margin-bottom: 2px; font: 500 10.5px/14px var(--font-sans); letter-spacing: .05em; text-transform: uppercase; color: var(--text-3); }
+  .app-table td:first-child { font-weight: 500; }
+  .app-table td:empty { display: none; }
+  .app-table td .app-actions, .app-table td .mb-row { justify-content: flex-start; flex-wrap: wrap; }
+  /* Run cards (the design system's job table): a long destination such as
+     "Site B · MBX-01" gets its own line under the source and
+     shortens with an ellipsis, instead of pushing the card off the screen. */
+  .mb-table:not(.app-table) tr { grid-template-columns: minmax(0, 1fr) auto; }
+  .mb-table:not(.app-table) td { min-width: 0; }
+  .mb-table:not(.app-table) td[data-k="src"] { max-width: none !important; }
+  .mb-table:not(.app-table) td[data-k="dest"] { grid-column: 1 / -1; }
+  .mb-table:not(.app-table) .mb-dest { max-width: 100%; min-width: 0; }
+  .mb-table:not(.app-table) .mb-dest > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .mb-table:not(.app-table) td[data-k="state"] { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) {
+  .app-tile-sub { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .app-tile-label { overflow-wrap: anywhere; }
+  .mb-top .mb-selector .mb-mono { max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mb-event-msg small { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+  /* Wizard: the steps as a row of numbers; the current one keeps its name. */
+  .app-steps { flex-direction: row; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  .app-step button { width: auto; align-items: center; padding: 6px 8px; }
+  .app-step:not(.is-current) .app-step-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .app-step.is-current { flex: 1; min-width: 0; }
+  .app-step.is-current .app-step-text small { display: none; }
+}
+/* Tabs that do not fit scroll sideways; the hidden side fades out. */
+.app-tabs.is-more-r { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
+.app-tabs.is-more-l { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent); }
+.app-tabs.is-more-l.is-more-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
+/* The "More" page: every area as a row. */
+.app-more { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; }
+.app-more-item { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); text-decoration: none; min-height: 56px; }
+.app-more-item:hover { border-color: var(--accent); }
+.app-more-item > .mb-icon:last-child { color: var(--text-3); margin-left: auto; flex: none; }
+.app-more-text { display: flex; flex-direction: column; min-width: 0; }
+.app-more-text b { font-weight: 600; font-size: 14px; }
+.app-more-text small { font-size: 12px; color: var(--text-3); }
+.app-more-rows { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px var(--space-4); border-top: 1px solid var(--border); }
+/* Overview > Verification: on a narrow card the name gets the first line,
+   the strip of the last 12 runs the second. */
+@container (max-width: 480px) {
+  .mb-vrow { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+  .mb-vrow > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+}
+
+/* Keep the phone's bottom bar at the bottom of the screen on short pages:
+   the content grows to fill the column (the bar used to follow the last
+   card), and the shell uses the real visible height on phones (100dvh),
+   which also fits the home-screen web app. */
+.mb-main > .mb-content { flex: 1 0 auto; }
+@supports (height: 100dvh) { .mb-shell { min-height: 100dvh; } }
+
+/* Add storage: the folder picker of a cloud drive. */
+.app-link-btn { background: none; border: 0; padding: 0 4px; font: inherit; color: var(--accent-text); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.app-fp { margin-top: 6px; overflow-wrap: anywhere; }
+.app-picker { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px; background: var(--surface-2); }
+.app-picker-path { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.app-crumb { display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; padding: 4px 6px; border-radius: var(--radius-sm); font: 500 12.5px/16px var(--font-mono); color: var(--accent-text); cursor: pointer; }
+.app-crumb:hover:not(:disabled) { background: var(--surface-3); }
+.app-crumb:disabled { color: var(--text); cursor: default; }
+.app-picker-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: 320px; overflow-y: auto; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); }
+.app-picker-list li + li { border-top: 1px solid var(--border); }
+.app-picker-list button { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; background: none; border: 0; text-align: left; font: inherit; color: var(--text); cursor: pointer; min-height: 40px; }
+.app-picker-list button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-picker-list button:hover { background: var(--surface-3); }
+.app-picker-list .mb-icon { color: var(--text-3); }
+.app-picker-note { padding: 6px 2px; }
+.app-picker-new { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.app-picker-new .mb-field { flex: 1 1 200px; }
+.app-picker-chosen { font-size: 12.5px; color: var(--text-2); overflow-wrap: anywhere; }
+
+/* A running job's live state (lib.js LiveJob). */
+.app-live { margin-bottom: var(--space-3); }
+.app-live p { margin: 0 0 6px; }
+.app-live-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.app-live-files { margin-top: 8px; min-width: 0; }
+.app-live-files ul { list-style: none; margin: 2px 0 0; padding: 0; }
+.app-live-files li { overflow-wrap: anywhere; font-size: 0.85em; }
+
+/* Disk tools: a filesystem check's output. */
+.app-tool-out { max-height: 14em; overflow: auto; font-size: 0.8em; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* A message placed straight in a card grid spans the whole row. */
+.mb-bento > .mb-alert { grid-column: 1 / -1; }
+
+/* Overview (2026-12): what needs the admin runs across the top; health,
+   the month of backup runs and the rest below. Overrides the design
+   system's composition. */
+.mb-bento-overview.app-ov-attn, .mb-bento-overview.app-ov-calm { grid-template-areas:
+  "attn attn attn attn attn attn attn attn attn attn attn attn"
+  "health health health health health health health runs runs runs runs runs"
+  "jobs jobs jobs jobs jobs jobs jobs jobs disks disks disks disks"
+  "storage storage storage storage sched sched sched sched events events events events"
+  "verify verify verify verify cat cat cat cat events events events events"
+  "sites sites sites sites sites sites sites sites events events events events"; }
+.mb-bento-overview.app-ov-calm { grid-template-areas:
+  "health health health health health health health runs runs runs runs runs"
+  "jobs jobs jobs jobs jobs jobs jobs jobs disks disks disks disks"
+  "storage storage storage storage sched sched sched sched events events events events"
+  "verify verify verify verify cat cat cat cat events events events events"
+  "sites sites sites sites sites sites sites sites events events events events"; }
+.mb-area-attn { grid-area: attn; } .mb-area-runs { grid-area: runs; }
+@container (max-width: 1000px) {
+  .mb-bento-overview.app-ov-attn { grid-template-areas:
+    "attn attn attn attn attn attn" "health health health health health health" "runs runs runs runs runs runs"
+    "jobs jobs jobs jobs jobs jobs" "disks disks disks sched sched sched" "storage storage storage verify verify verify"
+    "cat cat cat sites sites sites" "events events events events events events"; }
+  .mb-bento-overview.app-ov-calm { grid-template-areas:
+    "health health health health health health" "runs runs runs runs runs runs"
+    "jobs jobs jobs jobs jobs jobs" "disks disks disks sched sched sched" "storage storage storage verify verify verify"
+    "cat cat cat sites sites sites" "events events events events events events"; }
+}
+@container (max-width: 700px) {
+  .mb-bento-overview.app-ov-attn { grid-template-areas: "attn" "health" "runs" "jobs" "disks" "sched" "storage" "verify" "cat" "sites" "events"; }
+  .mb-bento-overview.app-ov-calm { grid-template-areas: "health" "runs" "jobs" "disks" "sched" "storage" "verify" "cat" "sites" "events"; }
+}
+/* Needs attention: two columns where each item still has room. */
+.app-attn-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 8px; }
+.app-attn-list .mb-issue-detail { overflow-wrap: anywhere; }
+.app-attn-more { margin-top: 8px; display: flex; justify-content: center; }
+/* Hub health: subsystems in rows of three; a short last row fills up
+   instead of leaving grey cells. */
+.app-health .mb-subsys { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.app-health .mb-subsys-item:last-child:nth-child(3n+1) { grid-column: span 3; }
+.app-health .mb-subsys-item:last-child:nth-child(3n+2) { grid-column: span 2; }
+@container (max-width: 520px) {
+  .app-health .mb-subsys { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .app-health .mb-subsys-item:last-child:nth-child(3n+1), .app-health .mb-subsys-item:last-child:nth-child(3n+2) { grid-column: auto; }
+  .app-health .mb-subsys-item:last-child:nth-child(odd) { grid-column: span 2; }
+}
+/* Backup runs: tall enough to read a single failed day. */
+.app-runs { margin-top: var(--space-3); }
+.app-runs .mb-outcomes-bars { height: 150px; gap: 3px; }
+.app-runs-figs { margin-bottom: 0; }
+.app-pad { padding: 12px 16px 0; }

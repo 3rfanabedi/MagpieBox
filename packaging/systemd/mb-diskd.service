@@ -1,0 +1,48 @@
+[Unit]
+Description=MagpieBox disk helper (formats, mounts and reads SMART for the hub)
+Documentation=https://github.com/3rfanabedi/MagpieBox/blob/main/docs/adr/ADR-012-disk-helper.md
+Before=mb-hub.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/mb-hub --config /etc/magpiebox/hub.toml disk-helper
+Restart=on-failure
+RestartSec=2s
+# Stopping it also stops the rclone mounts it started (leak-free rule).
+KillMode=control-group
+UMask=0077
+LimitCORE=0
+# The socket (root only) and the staging folder for mounts.
+RuntimeDirectory=magpiebox-diskd
+RuntimeDirectoryMode=0711
+
+# The helper mounts in the host's mount namespace, so that its mounts reach
+# the hub; that rules out ProtectSystem=, PrivateDevices= and the other
+# options that give a service its own namespace. It is held instead by the
+# capabilities it needs, a system-call filter and network families, and by
+# checking every request itself (ADR-012).
+#   SYS_ADMIN         mount, move and unmount
+#   SYS_RAWIO         SMART (smartctl)
+#   SETUID SETGID     start rclone as the unprivileged magpiebox-fuse user
+#   CHOWN             give that user its staging folder
+#   KILL              stop rclone (another user)
+#   NET_BIND_SERVICE  NFS mounts from a reserved port
+#   DAC_OVERRIDE DAC_READ_SEARCH SETPCAP
+#                     mount.cifs keeps the first two and drops the rest of
+#                     its capabilities itself (libcap-ng needs SETPCAP)
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_RAWIO CAP_SETUID CAP_SETGID CAP_CHOWN CAP_KILL CAP_NET_BIND_SERVICE CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_SETPCAP
+# rclone mounts through the setuid fusermount3 as magpiebox-fuse; that needs
+# NoNewPrivileges off. It is the only setuid program the helper starts.
+NoNewPrivileges=no
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service @mount @raw-io
+SystemCallFilter=~@reboot @swap @module @clock @cpu-emulation @obsolete
+SystemCallErrorNumber=EPERM
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+KeyringMode=private
+
+[Install]
+WantedBy=multi-user.target

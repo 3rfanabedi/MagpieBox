@@ -1,0 +1,81 @@
+[Unit]
+Description=MagpieBox hub
+Documentation=https://github.com/3rfanabedi/MagpieBox
+After=network-online.target mb-diskd.service
+Wants=network-online.target mb-diskd.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/mb-hub --config /etc/magpiebox/hub.toml
+Restart=on-failure
+RestartSec=5s
+# Stopping, crashing or restarting the hub also stops every restic, rclone
+# and ssh it started (the whole control group), so nothing is left running.
+KillMode=control-group
+TimeoutStopSec=90s
+
+# Files the hub creates are private by default.
+UMask=0077
+StateDirectory=magpiebox
+StateDirectoryMode=0700
+# Disk mount points: /run/magpiebox/mnt/<disk-id>
+RuntimeDirectory=magpiebox
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=no
+ConfigurationDirectory=magpiebox
+
+# Hardening. Formatting, mounting, power-down and SMART are done by the
+# disk helper mb-diskd (ADR-012), so the hub sees no device nodes, cannot
+# change kernel settings and has no mount rights.
+NoNewPrivileges=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+# No core files: memory holds the vault key and repository passwords
+# (finding F-002). Children (restic, rclone) inherit the limit.
+LimitCORE=0
+# Backups read sources anywhere on this machine, so the whole file system is
+# readable (including /home). Writable: MagpieBox's own directories, and the
+# usual places for data disks and mounted shares (/srv, /mnt, /media; a
+# leading "-" ignores one that does not exist), so a folder there can be
+# storage or a restore target straight away. For a folder elsewhere:
+# `systemctl edit mb-hub` with
+#   [Service]
+#   ReadWritePaths=/data/backups
+ProtectSystem=strict
+ReadWritePaths=/var/lib/magpiebox /run/magpiebox -/srv -/mnt -/media
+ProtectHome=read-only
+# Not PrivateTmp: restic's scratch space is under /var/lib/magpiebox/restic,
+# and a private /var/tmp would hide restored files from the admin.
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+
+# Only the capabilities the hub uses (HOST-01, finding F-006); without this
+# list a root service keeps all of them, kernel modules and ptrace included.
+#   CHOWN FOWNER FSETID SETFCAP        restores keep owners, modes and file
+#                                      capabilities
+#   DAC_OVERRIDE DAC_READ_SEARCH       back up and restore files of any owner
+#   SETUID SETGID                      `runuser` for database dumps on this host
+#   KILL                               stop the restic, rclone and ssh it started
+#   NET_BIND_SERVICE                   a port below 1024 if configured
+#   AUDIT_WRITE                        PAM in `runuser` logs to the audit log
+# Not SYS_ADMIN (mounting) nor SYS_RAWIO (SMART): mb-diskd does those.
+CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_FSETID CAP_SETFCAP CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_SETUID CAP_SETGID CAP_KILL CAP_NET_BIND_SERVICE CAP_AUDIT_WRITE
+# Not needed, so not possible: loading kernel modules, reading kernel logs,
+# setting the clock or host name, new namespaces, and system calls outside
+# a service's usual set.
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallFilter=@system-service
+SystemCallFilter=~@reboot @swap @module @clock @cpu-emulation @obsolete
+SystemCallErrorNumber=EPERM
+KeyringMode=private
+
+[Install]
+WantedBy=multi-user.target

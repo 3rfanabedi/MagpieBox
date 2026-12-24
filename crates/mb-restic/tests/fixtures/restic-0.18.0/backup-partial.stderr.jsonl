@@ -1,0 +1,2 @@
+{"message_type":"error","error":{"message":"open /var/tmp/mb-s3-partial/src/docs/f2.bin: permission denied"},"during":"archival","item":"/var/tmp/mb-s3-partial/src/docs/f2.bin"}
+{"message_type":"exit_error","code":3,"message":"Warning: at least one source file could not be read"}

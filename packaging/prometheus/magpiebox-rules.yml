@@ -1,0 +1,39 @@
+# Prometheus alerting rules for MagpieBox (Phase 8). The hub sends its own
+# notifications too; these are for setups that alert from Prometheus.
+# Scrape /metrics with an API token (or [metrics] public = true on a
+# trusted network), then load this file under rule_files.
+groups:
+  - name: magpiebox
+    rules:
+      - alert: MagpieBoxDown
+        expr: up{job="magpiebox"} == 0
+        for: 10m
+        annotations:
+          summary: "The MagpieBox hub {{ $labels.instance }} does not answer"
+      - alert: MagpieBoxVaultLocked
+        expr: mb_vault_unlocked == 0
+        for: 15m
+        annotations:
+          summary: "The vault is locked: backups and restores cannot run"
+      - alert: MagpieBoxTooFewCopies
+        expr: mb_job_copy_rule_met == 0
+        for: 1h
+        annotations:
+          summary: "{{ $labels.job }} has fewer good copies than its rule asks for"
+      - alert: MagpieBoxBackupLate
+        expr: mb_job_recovery_point_ok == 0
+        for: 1h
+        annotations:
+          summary: "{{ $labels.job }}: the newest copy is older than its schedules promise"
+      - alert: MagpieBoxDestinationFillingUp
+        expr: mb_destination_days_left < 30
+        annotations:
+          summary: "{{ $labels.destination }} is full in {{ $value }} days at its current growth"
+      - alert: MagpieBoxDrillFailed
+        expr: mb_drill_last_ok == 0
+        annotations:
+          summary: "The last restore drill of {{ $labels.job }} on {{ $labels.copy }} failed"
+      - alert: MagpieBoxReplaceDisk
+        expr: mb_disk_replace == 2
+        annotations:
+          summary: "{{ $labels.disk }}: move its backups off and replace it"

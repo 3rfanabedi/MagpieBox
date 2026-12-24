@@ -1,0 +1,199 @@
+# Operating MagpieBox
+
+How the pieces fit, and the routine: what MagpieBox does by itself, and
+what it asks of you.
+
+## Words
+
+| | |
+|---|---|
+| **Source** | what is backed up: folders on the hub, a machine with an agent, a VM host, a database, a cloud drive |
+| **Backup job** | a source, its retention policy, its schedules and destinations; one restic password per job |
+| **Destination** | where copies go: a USB disk (offline, on a shelf) or online storage (a folder, NAS, SFTP, rest-server, S3/B2/Azure/GCS, rclone remotes, a linked hub's disk) |
+| **Schedule** | when a job runs, for how long its window stays open, and which destinations it may use |
+| **Copy rule** | how many good copies a job must have (destinations, sites, offsite, offline, age, verified recently) |
+| **Site / linked hub** | another MagpieBox; organisation links share everything, partner links only what is shared |
+
+## The daily routine
+
+Mostly nothing. MagpieBox runs the schedules and tells you when it needs
+something:
+
+1. **A disk is needed** (`disk.requested`): the notification names the disk
+   (by its label, `MBX-07`), why that one, and until when. Plug it in. The
+   hub checks it, runs the backup, reads part of the data back, prunes old
+   snapshots, and says **safe to unplug** (`disk.eject_safe`). Unplug it and
+   put it back. The **Plug-in assistant** (Disks) shows the same on one
+   screen.
+2. **Something failed** (warning or critical): follow the
+   [runbook](runbooks.md) for that notification.
+3. **Once a week**, look at the **Overview** (anything listed needs you) and
+   **Verification › Copies** (every job's copies, and which ones do not
+   count and why).
+
+## Disks
+
+- **New disk**: allow its port or enclosure once (Devices), plug it in,
+  *Approve and format…*, print the label, stick it on the disk. Its QR
+  code holds a short note with the disk's details (name, model, serial,
+  size, site, date registered, location and note): scan it with any phone
+  camera, no app needed. It holds nothing secret and nothing about what is
+  backed up. Edit the location or note, then print again to update it.
+- **Not showing up?** MagpieBox notices plugged-in disks by itself, and
+  looks at a disk again when what the system reports about it changes (a
+  disk that spun up late, for example); one it could not read is tried
+  again every five minutes. *Check for new disks* (Disks › USB disks or
+  Devices) asks the system to probe the USB disks again right away. It only
+  reads; nothing is written to any disk. New disks also appear on the
+  Overview under *Needs attention*.
+- **Rotation**: the planner picks the disk for each run from free space,
+  how long ago each disk was used, its health, and the copy rules. A job
+  with several disks alternates between them.
+- **Checks**: every time a disk is plugged in, a rotating part of each
+  repository is read back (all data over twelve plug-ins), and the repository
+  structure is checked. Damage quarantines the disk.
+- **Health**: SMART is read at every plug-in; warnings and the disk's age
+  are in **Verification › Reports**. Any reallocated, pending or
+  uncorrectable sector warns. After checking the disk (see the runbook
+  *SMART warning*), an admin can *Accept these SMART numbers…* on the disk
+  page: the disk then warns again only when a count grows. A count that
+  goes down (a pending sector rewritten) lowers what is accepted, so the
+  same trouble coming back warns again. Heat and a failing drive always
+  warn; *Stop accepting SMART numbers* undoes it.
+- **Replacing a disk**: *Move backups and retire…* copies its backups to
+  another destination, reads them back, then retires it. Never just throw a
+  disk away while it holds the only copy of something: the Copies page
+  tells you.
+- **Eject before unplugging**: *Eject* (or the safe-to-unplug notification
+  after a job) unmounts it and powers it down.
+
+### Disk tools
+
+A USB disk's page has a **Tools** tab (admins; the disk must be plugged
+in and no job may be using it). One tool runs on a disk at a time; it can
+be stopped. Each result goes into the disk's history, the audit log and a
+`disk.check_finished` event.
+
+| Tool | What it does | Time (4–5 TB) | Backups to the disk meanwhile |
+|---|---|---|---|
+| **SMART self-test**, short or long | The drive tests itself; the page shows its progress and the last result. Some USB enclosures stop a long test when the drive sleeps. | 2 min / 8–12 h | continue |
+| **Surface scan** | Reads every sector and lists those that cannot be read. Writes nothing. | 8–12 h | wait |
+| **Filesystem check** | Checks the MagpieBox partition's filesystem (`e2fsck -n` / `xfs_repair -n`); *Check and repair…* (type `repair`) fixes what it finds. The disk is unmounted meanwhile and checked again when it comes back. | minutes | wait |
+| **Erase test** | Writes zeros to every sector and reads them back: the drive rewrites or replaces sectors it could not read (the fix for *pending* sectors). Then the disk is formatted again under the **same name**, empty. Type `erase MBX-…`. Refused while the newest backup of any job is only on this disk, or linked hubs keep backups on it. If sectors still fail, the disk is quarantined: retire it. | 16–24 h | wait |
+
+While a tool runs, backups for the disk wait as if it were away (no
+plug-in request is made) and *Eject* is refused. After an erase test the
+disk's backups are gone from the catalog; the next backup to it starts a
+new repository.
+
+## Online storage
+
+Online destinations are checked after each backup there: the structure,
+plus one twelfth of the data read back. *Verify now* runs a check on
+demand. A destination that stops answering raises `destination.unreachable`
+and recovers by itself.
+
+Storage is added in one place, **Disks & storage** (*Add storage*), and
+stores backups. To change it (a new address, user, password or folder),
+choose *Change details* on its page, or *Edit* beside it under Sources:
+the steps of *Add storage* without the kind: test, pick the folder, save.
+Leave the password empty to keep the stored one. Point storage that holds
+backups only to the same data in its new place; a different place starts
+the backups from scratch. *Remove* on its page forgets it and its stored
+secret; nothing on the storage is touched. It is refused while a backup
+job uses it, and for storage that holds backups (disable that instead).
+
+**Sources** lists what backup jobs read: this hub, machines with an agent
+and their VMs, database servers, hypervisors, and storage picked to back
+up from, with the backup jobs that use each. *Add a source* adds machines,
+database servers and hypervisors (tested before saving), or picks storage
+already added. When that storage also keeps backups, MagpieBox reminds you
+which jobs; backups made from it leave MagpieBox's own folders out. *Not a
+source* stops offering storage as a source (it stays under Disks &
+storage); it is refused while a backup job reads from it. Database servers
+and hypervisors have *Edit* (tested again before saving) and *Remove*;
+machines with an agent are managed on their own page.
+
+### Upgrading agents
+
+After the hub is upgraded, its agents show *upgrade available* (they keep
+working) or *upgrade needed* (too old for this hub: their jobs stop with
+that message). On the agent's page, *Upgrade to …* (admin) does it from
+the hub: the agent fetches the new version from the hub, checks the
+release signature, restarts with it and, if the new version cannot reach
+the hub within a few minutes, goes back to the previous one by itself.
+The button waits until the agent is not running a job. The activity log
+shows *agent upgraded* or *agent could not upgrade* with the reason.
+
+Agents older than 0.9.1, and agents that do not run as a service, are
+upgraded once by hand with the command on the same page (it keeps the
+enrolment).
+
+## Backup type
+
+Every backup can be restored in full on its own, and only data that
+changed is stored again. A backup job's **backup type** says how much each
+backup reads:
+
+- *Incremental* (the default): files whose size and time did not change
+  are not read again. Fast.
+- *Full*: every file is read again, catching changes that size and time do
+  not show. Slower; more disk and network reads.
+- *Full every N days*: full when the last full backup to that place is N
+  days old, incremental in between. The first backup to each place is full.
+
+Full backups are tagged `mb-full` in the snapshot list. Database backups
+are full dumps; with point in time, a full one runs every few hours and the
+change log in between.
+
+## Copies and drills
+
+- **Copy rules** (per job, none by default): e.g. "2 copies, 1 offsite,
+  none older than 7 days". A job below its rule raises `copies.below_rule`.
+- **Restore drills** (per job, off by default): every N days, a sample of
+  files is read back from a copy and compared with the snapshot and, where
+  the hub can read the source, with the source. A drill that cannot read
+  back raises `drill.failed` (critical). A drill reads a sample; the regular
+  checks read everything over time.
+
+## Reports
+
+**Verification › Reports**: days until each destination is full (from its
+measured growth), whether each job's newest good copy is as recent as its
+schedule promises, how long a restore would take (from measured restores),
+and when to replace each disk.
+
+## Users and access
+
+Roles: **viewer** (sees everything), **operator** (also runs jobs, ejects
+disks), **admin** (everything, including formatting, retiring, users, the
+vault). Turn on two-factor sign-in for admins (Settings ›
+`require_totp_for_admins` in `hub.toml` forces it). API tokens (Settings ›
+My API tokens) are for scripts, `mbctl` and Prometheus.
+
+## The Recovery Kit and the hub's own backup
+
+- **Recovery Kit** (Settings): every job's restic password, where its
+  copies are, and the hub's recovery code. Print it after creating backup
+  jobs and keep it offline. Making one is announced to admins
+  (`vault.recovery_kit_exported`).
+- **Hub backup** (Settings): where copies of the hub itself are and when
+  they were last made: on every destination with each backup, at linked
+  hubs and locally every day. See [recover.md](recover.md).
+
+## Monitoring from outside
+
+A hub that is switched off cannot send alerts. Set a **heartbeat**
+(Notifications › Heartbeat) to an outside monitor (Uptime Kuma,
+healthchecks.io), and/or scrape `/metrics` with Prometheus; a Grafana
+dashboard and alert rules come with the release. Notifications › Remote
+monitoring also sends events, log lines, metrics and job traces to an
+OpenTelemetry collector or a syslog server, and the machine's snmpd can
+serve MagpieBox's figures to SNMP monitors. See
+[monitoring](../monitoring.md).
+
+## mbctl
+
+`mbctl` is the command-line client of the same API, for scripts:
+`mbctl --help`. It uses an API token and the hub's CA certificate
+(`--cacert /var/lib/magpiebox/tls/ca.crt` on the hub).

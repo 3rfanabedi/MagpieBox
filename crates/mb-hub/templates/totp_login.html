@@ -1,0 +1,13 @@
+{% extends "auth_base.html" %}
+{% block content %}
+<form class="mb-login-card" method="post" action="/login/totp">
+  {% include "mark.svg" %}
+  <div><div class="app-auth-title">Two-factor code</div>
+    <div class="mb-mono mb-t3 app-auth-sub">{{ page.site }}</div></div>
+  {% if let Some(e) = page.err %}<div class="mb-alert mb-tone-danger" role="alert"><div class="mb-alert-body"><div class="mb-alert-title">{{ e }}</div></div></div>{% endif %}
+  <input type="hidden" name="csrf" value="{{ page.csrf }}">
+  <div class="mb-field"><label for="c">6-digit code from your authenticator app</label>
+    <input id="c" class="mb-input" name="code" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" autofocus></div>
+  <button class="mb-btn mb-btn-primary app-auth-btn">Continue</button>
+</form>
+{% endblock %}

@@ -1,0 +1,1139 @@
+//! End-to-end tests: a real hub on a random port, driven over HTTP(S).
+
+// Test helpers outside #[test] fns: panicking on setup failure is intended.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::{
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use mb_hub::{
+    app,
+    config::{Config, TlsMode},
+    crypto::KdfParams,
+};
+use reqwest::{Client, StatusCode, redirect::Policy};
+use serde_json::{Value, json};
+use tokio::{sync::oneshot, task::JoinHandle};
+
+const PASSWORD: &str = "admin password 123";
+const PASSPHRASE: &str = "vault passphrase 456";
+
+struct TestHub {
+    base: String,
+    data_dir: PathBuf,
+    stop: Option<oneshot::Sender<()>>,
+    handle: JoinHandle<()>,
+}
+
+impl TestHub {
+    async fn start(data_dir: &Path, tls: TlsMode) -> TestHub {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let mut cfg = Config::default();
+        // Tests never call the release server (ADR-013 B).
+        cfg.updates.url = String::new();
+        cfg.storage.data_dir = data_dir.to_path_buf();
+        cfg.agents.listen = "127.0.0.1:0".parse().unwrap();
+        cfg.server.tls = tls;
+        cfg.site.name = "test".into();
+        // Never touch the real disks of the machine running the tests.
+        cfg.disks.enabled = false;
+        // CI installs restic elsewhere (the heartbeat test needs a usable one).
+        if let Ok(r) = std::env::var("MB_TEST_RESTIC") {
+            cfg.backup.restic = r.into();
+        }
+        let hub = app::build(cfg, KdfParams::INSECURE_TEST).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (stop, rx) = oneshot::channel::<()>();
+        let handle = tokio::spawn(async move {
+            app::run_on(hub, listener, async {
+                let _ = rx.await;
+            })
+            .await
+            .unwrap();
+        });
+        let scheme = if tls == TlsMode::Off { "http" } else { "https" };
+        TestHub {
+            base: format!("{scheme}://localhost:{port}"),
+            data_dir: data_dir.to_path_buf(),
+            stop: Some(stop),
+            handle,
+        }
+    }
+
+    async fn stop(mut self) {
+        if let Some(s) = self.stop.take() {
+            let _ = s.send(());
+        }
+        let _ = self.handle.await;
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("{}{path}", self.base)
+    }
+
+    fn setup_token(&self) -> String {
+        std::fs::read_to_string(self.data_dir.join("setup-token"))
+            .unwrap()
+            .trim()
+            .to_string()
+    }
+
+    /// Complete the setup wizard; returns a logged-in browser-like client.
+    async fn setup(&self, mode: &str) -> Client {
+        let c = browser();
+        let r = c
+            .post(self.url("/setup"))
+            .form(&[
+                ("token", self.setup_token().as_str()),
+                ("username", "admin"),
+                ("password", PASSWORD),
+                ("password2", PASSWORD),
+                ("passphrase", PASSPHRASE),
+                ("passphrase2", PASSPHRASE),
+                ("mode", mode),
+            ])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::SEE_OTHER);
+        assert_eq!(location(&r), "/#notifications");
+        c
+    }
+
+    async fn token(&self, username: &str, password: &str) -> String {
+        let r = api()
+            .post(self.url("/api/v1/auth/token"))
+            .json(&json!({ "username": username, "password": password, "name": "test" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::CREATED);
+        r.json::<Value>().await.unwrap()["token"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
+    async fn health(&self) -> Value {
+        api()
+            .get(self.url("/healthz"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    }
+}
+
+fn browser() -> Client {
+    Client::builder()
+        .cookie_store(true)
+        .redirect(Policy::none())
+        .build()
+        .unwrap()
+}
+
+fn api() -> Client {
+    Client::builder().redirect(Policy::none()).build().unwrap()
+}
+
+fn location(r: &reqwest::Response) -> String {
+    r.headers()
+        .get("location")
+        .map(|v| v.to_str().unwrap().to_string())
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+async fn setup_login_vault_and_logout_through_the_ui() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = TestHub::start(dir.path(), TlsMode::Off).await;
+    assert_eq!(hub.health().await["vault"], "uninitialized");
+
+    let c = browser();
+    let r = c.get(hub.url("/")).send().await.unwrap();
+    assert_eq!(location(&r), "/setup");
+
+    // Wrong token.
+    let r = c
+        .post(hub.url("/setup"))
+        .form(&[
+            ("token", "vks_wrong"),
+            ("username", "admin"),
+            ("password", PASSWORD),
+            ("password2", PASSWORD),
+            ("passphrase", PASSPHRASE),
+            ("passphrase2", PASSPHRASE),
+            ("mode", "auto_unlock"),
+        ])
+        .send()
+        .await
+        .unwrap();
+    assert!(location(&r).starts_with("/setup?err="));
+
+    // Cross-site post with the right token is refused.
+    let r = c
+        .post(hub.url("/setup"))
+        .header("Origin", "https://evil.example")
+        .form(&[
+            ("token", hub.setup_token().as_str()),
+            ("username", "admin"),
+            ("password", PASSWORD),
+            ("password2", PASSWORD),
+            ("passphrase", PASSPHRASE),
+            ("passphrase2", PASSPHRASE),
+            ("mode", "auto_unlock"),
+        ])
+        .send()
+        .await
+        .unwrap();
+    assert!(location(&r).starts_with("/setup?err="));
+    assert_eq!(hub.health().await["vault"], "uninitialized");
+
+    let c = hub.setup("auto_unlock").await;
+    assert!(!dir.path().join("setup-token").exists());
+    assert_eq!(hub.health().await["vault"], "unlocked");
+
+    // The web app is served at `/`; its scripts and fonts come from the hub.
+    let page = c.get(hub.url("/")).send().await.unwrap();
+    assert_eq!(page.status(), StatusCode::OK);
+    let csp = page.headers()["content-security-policy"]
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(csp.contains("default-src 'self'"), "{csp}");
+    let app = page.text().await.unwrap();
+    assert!(
+        app.contains("/ui/app/main.js") && !app.contains("https://"),
+        "{app}"
+    );
+    for asset in [
+        "/ui/app/main.js",
+        "/ui/ds/bundle.js",
+        "/ui/vendor/react.production.min.js",
+        "/ui/fonts/Geist-Variable.woff2",
+    ] {
+        let r = c.get(hub.url(asset)).send().await.unwrap();
+        assert_eq!(r.status(), StatusCode::OK, "{asset}");
+    }
+    let css = c
+        .get(hub.url("/ui/ds/bundle.css"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(
+        !css.contains("googleapis"),
+        "fonts must be served by the hub"
+    );
+    // The app reads its CSRF token from /me.
+    let me: serde_json::Value = c
+        .get(hub.url("/api/v1/me"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(me["csrf"].as_str().is_some_and(|t| !t.is_empty()), "{me}");
+
+    let csrf = me["csrf"].as_str().unwrap().to_string();
+    // There are no classic pages any more: old addresses lead to the app.
+    for old in ["/classic", "/disks", "/backup-jobs", "/vault", "/account"] {
+        let r = c.get(hub.url(old)).send().await.unwrap();
+        assert_eq!(location(&r), "/", "{old}");
+    }
+
+    // Setup is closed now.
+    let r = browser().get(hub.url("/setup")).send().await.unwrap();
+    assert_eq!(location(&r), "/login");
+
+    // Lock without the CSRF token is refused; with it, works.
+    let r = c
+        .post(hub.url("/api/v1/vault/lock"))
+        .header("X-CSRF-Token", "nope")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::FORBIDDEN);
+    assert_eq!(hub.health().await["vault"], "unlocked");
+    let r = c
+        .post(hub.url("/api/v1/vault/lock"))
+        .header("X-CSRF-Token", &csrf)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::NO_CONTENT);
+    assert_eq!(hub.health().await["vault"], "locked");
+    let r = c
+        .post(hub.url("/api/v1/vault/unlock"))
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({ "passphrase": PASSPHRASE }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::NO_CONTENT);
+    assert_eq!(hub.health().await["vault"], "unlocked");
+
+    // My account: an API token is shown once, listed without its secret,
+    // and can be revoked.
+    let r = c
+        .post(hub.url("/api/v1/account/tokens"))
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({ "name": "monitoring", "role": "viewer", "expires_days": 30 }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let created: serde_json::Value = r.json().await.unwrap();
+    let secret = created["secret"].as_str().unwrap().to_string();
+    let listed = c
+        .get(hub.url("/api/v1/account/tokens"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(listed.contains("monitoring") && !listed.contains(&secret));
+    let r = c
+        .post(hub.url(&format!(
+            "/api/v1/account/tokens/{}/revoke",
+            created["token"]["id"].as_str().unwrap()
+        )))
+        .header("X-CSRF-Token", &csrf)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::NO_CONTENT);
+    // Two-factor enrolment starts with a secret for the authenticator app.
+    let r = c
+        .post(hub.url("/api/v1/account/totp/start"))
+        .header("X-CSRF-Token", &csrf)
+        .send()
+        .await
+        .unwrap();
+    let t: serde_json::Value = r.json().await.unwrap();
+    assert!(
+        t["uri"].as_str().unwrap().starts_with("otpauth://totp/"),
+        "{t}"
+    );
+    // Vault mode through the API.
+    let r = c
+        .post(hub.url("/api/v1/vault/mode"))
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({ "mode": "nonsense" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+
+    // Log out, then log in again.
+    c.post(hub.url("/logout"))
+        .form(&[("csrf", csrf.as_str())])
+        .send()
+        .await
+        .unwrap();
+    let r = c.get(hub.url("/")).send().await.unwrap();
+    assert_eq!(location(&r), "/login");
+    let r = c
+        .post(hub.url("/login"))
+        .form(&[("username", "admin"), ("password", "wrong password!!")])
+        .send()
+        .await
+        .unwrap();
+    assert!(location(&r).starts_with("/login?err="));
+    let r = c
+        .post(hub.url("/login"))
+        .form(&[("username", "admin"), ("password", PASSWORD)])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(location(&r), "/");
+    hub.stop().await;
+}
+
+#[tokio::test]
+async fn api_roles_csrf_and_user_management() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = TestHub::start(dir.path(), TlsMode::Off).await;
+    let browser_session = hub.setup("auto_unlock").await;
+    let admin = hub.token("admin", PASSWORD).await;
+    let a = api();
+
+    let me: Value = a
+        .get(hub.url("/api/v1/me"))
+        .bearer_auth(&admin)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(me["effective_role"], "admin");
+    assert!(
+        me["user"].get("password_hash").is_none(),
+        "hash must not leak"
+    );
+
+    assert_eq!(
+        a.get(hub.url("/api/v1/status"))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Create a viewer; viewers can read but not change anything.
+    let r = a
+        .post(hub.url("/api/v1/users"))
+        .bearer_auth(&admin)
+        .json(&json!({ "username": "watcher", "password": "viewer password 1", "role": "viewer" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let viewer_id = r.json::<Value>().await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let viewer = hub.token("watcher", "viewer password 1").await;
+    assert_eq!(
+        a.get(hub.url("/api/v1/notifications/channels"))
+            .bearer_auth(&viewer)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let forbidden = [
+        a.post(hub.url("/api/v1/events/test"))
+            .bearer_auth(&viewer)
+            .json(&json!({})),
+        a.post(hub.url("/api/v1/notifications/channels"))
+            .bearer_auth(&viewer)
+            .json(&json!({ "kind": "webhook", "name": "x", "url": "https://x" })),
+        a.get(hub.url("/api/v1/audit")).bearer_auth(&viewer),
+        a.post(hub.url("/api/v1/vault/lock")).bearer_auth(&viewer),
+        a.get(hub.url("/api/v1/users")).bearer_auth(&viewer),
+    ];
+    for req in forbidden {
+        assert_eq!(req.send().await.unwrap().status(), StatusCode::FORBIDDEN);
+    }
+
+    // Cookie-authenticated API writes need the CSRF header.
+    let r = browser_session
+        .post(hub.url("/api/v1/events/test"))
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::FORBIDDEN);
+    let me: serde_json::Value = browser_session
+        .get(hub.url("/api/v1/me"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let r = browser_session
+        .post(hub.url("/api/v1/events/test"))
+        .header("X-CSRF-Token", me["csrf"].as_str().unwrap())
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::ACCEPTED);
+
+    // Admin cannot disable themselves; disabling the viewer kills its token.
+    let admin_id = me["user"]["id"].as_str().unwrap();
+    let r = a
+        .post(hub.url(&format!("/api/v1/users/{admin_id}/disable")))
+        .bearer_auth(&admin)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    let r = a
+        .post(hub.url(&format!("/api/v1/users/{viewer_id}/disable")))
+        .bearer_auth(&admin)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::NO_CONTENT);
+    assert_eq!(
+        a.get(hub.url("/api/v1/me"))
+            .bearer_auth(&viewer)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Every one of these changes is in the audit log.
+    let audit: Vec<Value> = a
+        .get(hub.url("/api/v1/audit?limit=100"))
+        .bearer_auth(&admin)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let actions: Vec<&str> = audit
+        .iter()
+        .map(|e| e["action"].as_str().unwrap())
+        .collect();
+    for want in [
+        "setup.completed",
+        "user.created",
+        "api_token.created",
+        "event.test_sent",
+        "user.disabled",
+    ] {
+        assert!(actions.contains(&want), "missing {want} in {actions:?}");
+    }
+    hub.stop().await;
+}
+
+#[tokio::test]
+async fn webhook_notifications_are_signed_and_logged() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = TestHub::start(dir.path(), TlsMode::Off).await;
+    hub.setup("auto_unlock").await;
+    let admin = hub.token("admin", PASSWORD).await;
+    let a = api();
+
+    // A local receiver that verifies signatures with the library's verify().
+    const SECRET: &str = "webhook-secret-for-tests";
+    let received: Arc<Mutex<Vec<(bool, Value)>>> = Arc::default();
+    let rec = received.clone();
+    let app = axum::Router::new().route(
+        "/hook",
+        axum::routing::post(
+            move |headers: axum::http::HeaderMap, body: axum::body::Bytes| {
+                let rec = rec.clone();
+                async move {
+                    let sig = headers
+                        .get(mb_notify::webhook::SIGNATURE_HEADER)
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or_default();
+                    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+                    let ok = mb_notify::webhook::verify(
+                        SECRET.as_bytes(),
+                        sig,
+                        &body,
+                        now,
+                        Duration::from_secs(300),
+                    );
+                    rec.lock()
+                        .unwrap()
+                        .push((ok, serde_json::from_slice(&body).unwrap()));
+                    axum::http::StatusCode::OK
+                }
+            },
+        ),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let ch: Value = a
+        .post(hub.url("/api/v1/notifications/channels"))
+        .bearer_auth(&admin)
+        .json(&json!({ "kind": "webhook", "name": "hook", "url": format!("http://127.0.0.1:{port}/hook"), "secret": SECRET }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(ch["generated_secret"].is_null(), "own secret is not echoed");
+    let channel_id = ch["channel"]["id"].as_str().unwrap();
+    let r = a
+        .post(hub.url("/api/v1/notifications/routes"))
+        .bearer_auth(&admin)
+        .json(&json!({ "event_pattern": "system.*", "channel_id": channel_id }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+
+    let seq = a
+        .post(hub.url("/api/v1/events/test"))
+        .bearer_auth(&admin)
+        .json(&json!({ "message": "hello" }))
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["seq"]
+        .as_i64()
+        .unwrap();
+
+    let mut delivered = None;
+    for _ in 0..50 {
+        if let Some(hit) = received
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(_, v)| v["seq"].as_i64() == Some(seq))
+            .cloned()
+        {
+            delivered = Some(hit);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let (sig_ok, body) = delivered.expect("webhook delivered");
+    assert!(sig_ok, "signature must verify");
+    assert_eq!(body["event_type"], "system.test");
+    assert_eq!(body["body"], "hello");
+    assert_eq!(body["site"], "test");
+
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let deliveries: Vec<Value> = a
+        .get(hub.url("/api/v1/notifications/deliveries"))
+        .bearer_auth(&admin)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        deliveries
+            .iter()
+            .any(|d| d["event_seq"].as_i64() == Some(seq) && d["status"] == "sent")
+    );
+    hub.stop().await;
+}
+
+#[tokio::test]
+async fn vault_modes_survive_restarts() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = TestHub::start(dir.path(), TlsMode::Off).await;
+    hub.setup("passphrase_only").await;
+    assert!(!dir.path().join("keys/vault.key").exists());
+    hub.stop().await;
+
+    let hub = TestHub::start(dir.path(), TlsMode::Off).await;
+    assert_eq!(
+        hub.health().await["vault"],
+        "locked",
+        "passphrase-only stays locked"
+    );
+    let admin = hub.token("admin", PASSWORD).await;
+    let a = api();
+    let r = a
+        .post(hub.url("/api/v1/vault/unlock"))
+        .bearer_auth(&admin)
+        .json(&json!({ "passphrase": "not the passphrase" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    let r = a
+        .post(hub.url("/api/v1/vault/unlock"))
+        .bearer_auth(&admin)
+        .json(&json!({ "passphrase": PASSPHRASE }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::NO_CONTENT);
+    // The event log recorded the locked start.
+    let evs: Vec<Value> = a
+        .get(hub.url("/api/v1/events?limit=50"))
+        .bearer_auth(&admin)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(evs.iter().any(|e| e["type"] == "vault.locked"));
+    hub.stop().await;
+}
+
+#[tokio::test]
+async fn event_stream_resumes_from_last_event_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = TestHub::start(dir.path(), TlsMode::Off).await;
+    hub.setup("auto_unlock").await;
+    let admin = hub.token("admin", PASSWORD).await;
+    let a = api();
+    let mut seqs = Vec::new();
+    for _ in 0..3 {
+        let v: Value = a
+            .post(hub.url("/api/v1/events/test"))
+            .bearer_auth(&admin)
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        seqs.push(v["seq"].as_i64().unwrap());
+    }
+    let mut resp = a
+        .get(hub.url("/api/v1/events/stream"))
+        .bearer_auth(&admin)
+        .header("Last-Event-ID", seqs[0].to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let mut text = String::new();
+    let want = format!("id: {}", seqs[2]);
+    while !text.contains(&want) {
+        let chunk = tokio::time::timeout(Duration::from_secs(5), resp.chunk())
+            .await
+            .expect("stream produced data")
+            .unwrap()
+            .expect("stream open");
+        text.push_str(&String::from_utf8_lossy(&chunk));
+    }
+    assert!(
+        !text.contains(&format!("id: {}\n", seqs[0])),
+        "must start after Last-Event-ID"
+    );
+    assert!(text.contains(&format!("id: {}", seqs[1])));
+    hub.stop().await;
+}
+
+#[tokio::test]
+async fn auto_tls_serves_https_signed_by_local_ca() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = TestHub::start(dir.path(), TlsMode::Auto).await;
+    let ca = std::fs::read(dir.path().join("tls/ca.crt")).unwrap();
+    let client = Client::builder()
+        .add_root_certificate(reqwest::Certificate::from_pem(&ca).unwrap())
+        .build()
+        .unwrap();
+    let r = client.get(hub.url("/healthz")).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert!(r.headers().contains_key("strict-transport-security"));
+    // A browser-style login: HTTP/2 over TLS (no Host header) with Origin.
+    let c = Client::builder()
+        .add_root_certificate(reqwest::Certificate::from_pem(&ca).unwrap())
+        .cookie_store(true)
+        .redirect(Policy::none())
+        .build()
+        .unwrap();
+    let r = c
+        .post(hub.url("/setup"))
+        .header("Origin", hub.base.clone())
+        .form(&[
+            ("token", hub.setup_token().as_str()),
+            ("username", "admin"),
+            ("password", PASSWORD),
+            ("password2", PASSWORD),
+            ("passphrase", PASSPHRASE),
+            ("passphrase2", PASSPHRASE),
+            ("mode", "auto_unlock"),
+        ])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.version(), reqwest::Version::HTTP_2);
+    assert_eq!(location(&r), "/#notifications", "setup over h2");
+    let r = c
+        .post(hub.url("/login"))
+        .header("Origin", hub.base.clone())
+        .form(&[("username", "admin"), ("password", PASSWORD)])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(location(&r), "/", "login over h2");
+    // What a browser sends under a strict referrer policy.
+    let r = c
+        .post(hub.url("/login"))
+        .header("Origin", "null")
+        .header("Sec-Fetch-Site", "same-origin")
+        .form(&[("username", "admin"), ("password", PASSWORD)])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        location(&r),
+        "/",
+        "Origin: null + Sec-Fetch-Site: same-origin"
+    );
+    let r = c
+        .post(hub.url("/login"))
+        .header("Sec-Fetch-Site", "cross-site")
+        .form(&[("username", "admin"), ("password", PASSWORD)])
+        .send()
+        .await
+        .unwrap();
+    assert!(
+        location(&r).starts_with("/login?err="),
+        "cross-site refused"
+    );
+    // Without the CA the certificate is rejected.
+    assert!(api().get(hub.url("/healthz")).send().await.is_err());
+    hub.stop().await;
+}
+
+/// Phase 8 channels: ntfy, Gotify, Telegram and WhatsApp (Cloud API) each
+/// get the event as their service expects it, with the token where it
+/// belongs; a refused delivery says why without the token.
+#[tokio::test]
+async fn push_channels_ntfy_gotify_telegram_whatsapp() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = TestHub::start(dir.path(), TlsMode::Off).await;
+    hub.setup("auto_unlock").await;
+    let admin = hub.token("admin", PASSWORD).await;
+    let a = api();
+
+    // One stand-in server for all four services; records every request.
+    type Seen = Arc<Mutex<Vec<(String, axum::http::HeaderMap, String)>>>;
+    let seen: Seen = Arc::default();
+    let s2 = seen.clone();
+    let app = axum::Router::new().fallback(
+        move |uri: axum::http::Uri, headers: axum::http::HeaderMap, body: String| {
+            let s2 = s2.clone();
+            async move {
+                let path = uri.path().to_string();
+                let refuse = path.contains("REFUSED");
+                s2.lock().unwrap().push((path, headers, body));
+                if refuse {
+                    (
+                        axum::http::StatusCode::BAD_REQUEST,
+                        "{\"error\":\"chat not found\"}",
+                    )
+                } else {
+                    (axum::http::StatusCode::OK, "{\"ok\":true}")
+                }
+            }
+        },
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let create = |body: Value| {
+        let (a, admin, url) = (
+            a.clone(),
+            admin.clone(),
+            hub.url("/api/v1/notifications/channels"),
+        );
+        async move {
+            let r = a
+                .post(url)
+                .bearer_auth(&admin)
+                .json(&body)
+                .send()
+                .await
+                .unwrap();
+            let s = r.status();
+            (s, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    // Refused with the reason.
+    let (s, e) = create(json!({ "kind": "gotify", "name": "g", "server": base })).await;
+    assert_eq!(s.as_u16(), 422, "a Gotify token is required: {e}");
+    let (s, e) = create(
+        json!({ "kind": "whatsapp", "name": "w", "phone_number_id": "1", "to": "abc",
+                                "template": "alert", "token": "t" }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+
+    let mut ids = Vec::new();
+    for body in [
+        json!({ "kind": "ntfy", "name": "phone", "server": base, "topic": "magpie-alerts" }),
+        json!({ "kind": "gotify", "name": "gotify", "server": base, "token": "GOTIFY-APP-TOKEN" }),
+        json!({ "kind": "telegram", "name": "tg", "chat_id": "-100123", "token": "123:TG-BOT-TOKEN", "api_url": base }),
+        json!({ "kind": "whatsapp", "name": "wa", "phone_number_id": "555000", "to": "+447700900123",
+                "template": "magpiebox_alert", "language": "en", "token": "WA-ACCESS-TOKEN", "api_url": base }),
+        json!({ "kind": "telegram", "name": "tg-bad", "chat_id": "-1", "token": "999:REFUSED-SECRET", "api_url": base }),
+    ] {
+        let (s, ch) = create(body).await;
+        assert_eq!(s, StatusCode::CREATED, "{ch}");
+        ids.push(ch["channel"]["id"].as_str().unwrap().to_string());
+    }
+    for id in &ids {
+        let r = a
+            .post(hub.url("/api/v1/notifications/routes"))
+            .bearer_auth(&admin)
+            .json(&json!({ "event_pattern": "system.*", "channel_id": id }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::CREATED);
+    }
+    a.post(hub.url("/api/v1/events/test"))
+        .bearer_auth(&admin)
+        .json(&json!({ "message": "disk check" }))
+        .send()
+        .await
+        .unwrap();
+    for _ in 0..100 {
+        if seen.lock().unwrap().len() >= 5 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let got = seen.lock().unwrap().clone();
+    let find = |p: &str| {
+        got.iter()
+            .find(|(path, _, _)| path == p)
+            .cloned()
+            .unwrap_or_else(|| {
+                panic!(
+                    "no request to {p}: {:?}",
+                    got.iter().map(|g| &g.0).collect::<Vec<_>>()
+                )
+            })
+    };
+    let (_, h, body) = find("/magpie-alerts");
+    assert_eq!(h["title"], "Test event");
+    assert_eq!(h["priority"], "3");
+    assert!(body.contains("disk check"), "{body}");
+    let (_, h, body) = find("/message");
+    assert_eq!(h["x-gotify-key"], "GOTIFY-APP-TOKEN");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["title"], "Test event");
+    let (_, _, body) = find("/bot123:TG-BOT-TOKEN/sendMessage");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["chat_id"], "-100123");
+    assert!(
+        v["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Test event\n\ndisk check")
+    );
+    let (_, h, body) = find("/555000/messages");
+    assert_eq!(h["authorization"], "Bearer WA-ACCESS-TOKEN");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["to"], "447700900123");
+    assert_eq!(v["template"]["name"], "magpiebox_alert");
+    assert_eq!(
+        v["template"]["components"][0]["parameters"][0]["text"],
+        "Test event"
+    );
+
+    // The refused one: failed with the service's reason, no token in it.
+    let mut failed = Value::Null;
+    for _ in 0..50 {
+        let d: Vec<Value> = a
+            .get(hub.url("/api/v1/notifications/deliveries"))
+            .bearer_auth(&admin)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if let Some(x) = d
+            .iter()
+            .find(|d| d["channel_name"] == "tg-bad" && d["status"] == "failed")
+        {
+            failed = x.clone();
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let err = failed["last_error"].as_str().unwrap_or_default();
+    assert!(err.contains("chat not found"), "{failed}");
+    assert!(!err.contains("REFUSED-SECRET"), "no token in errors: {err}");
+    // Tokens are never shown back.
+    let list = a
+        .get(hub.url("/api/v1/notifications/channels"))
+        .bearer_auth(&admin)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    for t in ["GOTIFY-APP-TOKEN", "TG-BOT-TOKEN", "WA-ACCESS-TOKEN"] {
+        assert!(!list.contains(t), "{t} leaked in the channel list");
+    }
+    hub.stop().await;
+}
+
+/// Phase 8 heartbeat: the hub pings an outside monitor's push URL while it
+/// is healthy, and skips it (so the monitor raises the alarm) while not;
+/// the URL's token is never shown back.
+#[tokio::test]
+async fn heartbeat_pings_only_while_healthy() {
+    // Healthy includes a usable restic.
+    if std::env::var("MB_TEST_RESTIC").is_err() && !Path::new("/usr/bin/restic").exists() {
+        eprintln!("restic not found; skipping");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let hub = TestHub::start(dir.path(), TlsMode::Off).await;
+    hub.setup("auto_unlock").await;
+    let admin = hub.token("admin", PASSWORD).await;
+    let a = api();
+    let hits: Arc<Mutex<Vec<String>>> = Arc::default();
+    let h2 = hits.clone();
+    let app = axum::Router::new().fallback(move |uri: axum::http::Uri| {
+        let h2 = h2.clone();
+        async move {
+            h2.lock().unwrap().push(uri.to_string());
+            "OK"
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let r = a
+        .put(hub.url("/api/v1/settings/heartbeat"))
+        .bearer_auth(&admin)
+        .json(&json!({ "url": "ftp://x", "every_minutes": 5 }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    let st: Value = a
+        .put(hub.url("/api/v1/settings/heartbeat"))
+        .bearer_auth(&admin)
+        .json(&json!({ "url": format!("http://127.0.0.1:{port}/api/push/SECRET-TOKEN?status=up"), "every_minutes": 5 }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(st["configured"], true);
+    assert_eq!(st["host"], "127.0.0.1");
+    assert!(!st.to_string().contains("SECRET-TOKEN"), "{st}");
+    // The running hub pings at once: it does not first sleep out the
+    // interval it had before (seen 2026-11-13: no ping for minutes).
+    let mut pinged = false;
+    for _ in 0..100 {
+        if !hits.lock().unwrap().is_empty() {
+            pinged = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(pinged, "a ping follows the new settings by itself");
+    let st: Value = a
+        .post(hub.url("/api/v1/settings/heartbeat/test"))
+        .bearer_auth(&admin)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(st["last_result"], "sent", "{st}");
+    assert!(
+        hits.lock()
+            .unwrap()
+            .iter()
+            .any(|h| h == "/api/push/SECRET-TOKEN?status=up")
+    );
+    let before = hits.lock().unwrap().len();
+
+    // Locked vault: not healthy, so no ping.
+    a.post(hub.url("/api/v1/vault/lock"))
+        .bearer_auth(&admin)
+        .send()
+        .await
+        .unwrap();
+    let st: Value = a
+        .post(hub.url("/api/v1/settings/heartbeat/test"))
+        .bearer_auth(&admin)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(st["last_result"], "skipped: the vault is locked", "{st}");
+    assert_eq!(
+        hits.lock().unwrap().len(),
+        before,
+        "the monitor got nothing"
+    );
+    hub.stop().await;
+}
+
+/// ADR-013 B: the update status; only an admin turns the check on or off
+/// (audited); "Check now" is refused while checking is off. (The check
+/// itself, against a fake release server, is a unit test in `updates`.)
+#[tokio::test]
+async fn update_check_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = TestHub::start(dir.path(), TlsMode::Off).await;
+    hub.setup("auto_unlock").await;
+    let admin = hub.token("admin", PASSWORD).await;
+    let a = api();
+    let r = a
+        .post(hub.url("/api/v1/users"))
+        .bearer_auth(&admin)
+        .json(&json!({ "username": "watcher", "password": "viewer password 1", "role": "viewer" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let viewer = hub.token("watcher", "viewer password 1").await;
+
+    let st: Value = a
+        .get(hub.url("/api/v1/updates"))
+        .bearer_auth(&viewer)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(st["current"], env!("CARGO_PKG_VERSION"), "{st}");
+    // The test hub has no release URL: checking is off.
+    assert_eq!(st["enabled"], false, "{st}");
+    assert_eq!(st["command"], "sudo mbctl upgrade");
+    let r = a
+        .put(hub.url("/api/v1/updates"))
+        .bearer_auth(&viewer)
+        .json(&json!({ "enabled": false }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::FORBIDDEN);
+    let r = a
+        .put(hub.url("/api/v1/updates"))
+        .bearer_auth(&admin)
+        .json(&json!({ "enabled": false }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let r = a
+        .post(hub.url("/api/v1/updates/check"))
+        .bearer_auth(&admin)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    let audit: Value = a
+        .get(hub.url("/api/v1/audit"))
+        .bearer_auth(&admin)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(audit.to_string().contains("updates.set"), "{audit}");
+    hub.stop().await;
+}

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>{{ page.title }} · MagpieBox</title>
+<link rel="icon" href="/ui/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/ui/icons/apple-touch-icon.png">
+<link rel="manifest" href="/ui/manifest.webmanifest" crossorigin="use-credentials">
+<meta name="apple-mobile-web-app-title" content="MagpieBox">
+<link rel="stylesheet" href="/ui/app/fonts.css">
+<link rel="stylesheet" href="/ui/ds/tokens.css">
+<link rel="stylesheet" href="/ui/ds/bundle.css">
+<link rel="stylesheet" href="/ui/app/app.css">
+</head>
+<body class="mb">
+<div class="mb-login-host app-auth"><div class="mb-login">
+  <div class="mb-login-art">
+    <span class="mb-logo">{% include "mark.svg" %}<span class="mb-logo-word app-logo-word">Magpie<b>Box</b></span></span>
+    <svg class="app-shelf" viewBox="0 0 400 220" aria-hidden="true">
+      <rect x="20" y="50" width="50" height="150" rx="4" class="s"/><rect x="82" y="80" width="50" height="120" rx="4" class="s"/>
+      <rect x="144" y="30" width="50" height="170" rx="4" class="a"/><rect x="206" y="104" width="50" height="96" rx="4" class="s"/>
+      <rect x="268" y="60" width="50" height="140" rx="4" class="s"/><rect x="330" y="90" width="50" height="110" rx="4" class="s"/>
+      <line x1="0" x2="400" y1="200.5" y2="200.5"/>
+    </svg>
+    <div><div class="app-tagline">Your data. Safely tucked away.</div>
+      <div class="mb-t2 app-tagline-sub">Self-hosted backup orchestration for offline disks, online storage and linked sites.</div></div>
+  </div>
+  <div class="mb-login-form">
+    {% block content %}{% endblock %}
+  </div>
+</div></div>
+</body>
+</html>

@@ -1,0 +1,27 @@
+[package]
+name = "mb-disk"
+description = "Device providers, disk identification, formatting, mounting, SMART and safe eject."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1.0.104"
+nix = { version = "0.31.3", features = ["socket", "net", "uio", "fs", "signal"] }
+rustix = { version = "1.1.5", features = ["fs", "mount", "process"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["rt", "macros", "process", "time", "sync", "fs", "net", "io-util"] }
+tracing = "0.1.44"
+mb-core = { version = "1.2.0", path = "../mb-core" }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "process", "time", "sync", "fs", "net", "io-util"] }

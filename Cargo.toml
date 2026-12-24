@@ -1,0 +1,54 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+exclude = ["spikes"]
+
+[workspace.package]
+version = "1.2.0"
+edition = "2024"
+rust-version = "1.99"
+license = "AGPL-3.0-only"
+repository = "https://github.com/3rfanabedi/MagpieBox"
+publish = false
+
+[workspace.lints.rust]
+# `deny`, not `forbid`: the agent's Windows API calls (src/os.rs) are
+# the one allowed exception.
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+
+# Crypto is unusably slow unoptimised (argon2 with 64 MiB takes seconds).
+# Line tables keep backtraces useful while keeping target/ small enough for a
+# 20 GB development VM.
+[profile.release]
+# Small, fast binaries for low-spec hubs and agents: one codegen unit,
+# thin LTO (fat LTO needs more RAM than a small build machine has), no
+# symbols. Panics still unwind, so one failed task never takes down the hub.
+codegen-units = 1
+lto = "thin"
+strip = "symbols"
+
+[profile.dev]
+debug = "line-tables-only"
+# Incremental caches grew to 5+ GB on the 20 GB dev VM.
+incremental = false
+
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+[profile.dev.package.chacha20poly1305]
+opt-level = 3
+[profile.dev.package.chacha20]
+opt-level = 3
+[profile.dev.package.poly1305]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3

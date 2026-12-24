@@ -1,0 +1,120 @@
+# MagpieBox hub configuration. Copy to /etc/magpiebox/hub.toml.
+# Every key is optional; the values below are the defaults.
+# Unknown keys are rejected at start-up, so typos fail loudly.
+
+[server]
+# Address and port for the web UI and API.
+listen = "0.0.0.0:8443"
+# "auto"  – keep a local CA + server certificate in <data_dir>/tls/
+# "files" – use cert_file / key_file (e.g. from your own CA or ACME)
+# "off"   – plain HTTP; only behind a TLS reverse proxy on the same host
+tls = "auto"
+# cert_file = "/etc/magpiebox/tls/hub.crt"
+# key_file  = "/etc/magpiebox/tls/hub.key"
+# Extra DNS names / IPs for the auto certificate (localhost, 127.0.0.1, ::1
+# and the host name are always included).
+public_names = []
+# Reverse proxies in front of the hub (their addresses as the hub sees
+# them, e.g. ["127.0.0.1"] for a proxy or tunnel on this machine). Requests
+# from them are attributed to the visitor in X-Forwarded-For, so sign-in
+# limits and the audit log name the visitor, not the proxy. Leave empty
+# when browsers reach the hub directly.
+trusted_proxies = []
+
+[storage]
+# Database, keys and TLS material. Must be an absolute path.
+data_dir = "/var/lib/magpiebox"
+
+[site]
+# Shown in the UI and in every notification.
+name = "default"
+# IANA time zone for schedules (e.g. "Europe/Berlin", "America/New_York").
+# Empty: the system time zone.
+timezone = ""
+
+[log]
+# "text" or "json". The MB_LOG environment variable overrides `level`.
+format = "text"
+level = "info"
+
+[security]
+session_idle_minutes = 720
+session_max_hours = 168
+# Failed logins allowed per client address and per username in 15 minutes.
+max_failed_logins = 10
+# Force every admin to enable TOTP before using the UI.
+require_totp_for_admins = false
+
+[metrics]
+# Serve /metrics without a token (trusted scraper network only).
+public = false
+
+[disks]
+# Detect and manage USB backup disks. Nothing is touched until an admin adds
+# an allow rule (any USB, a USB port, or an enclosure model) on the Disks page.
+enabled = true
+# One mount point per disk id. Disks are mounted read-only unless writing.
+mount_root = "/run/magpiebox/mnt"
+
+[backup]
+# Run backup, verification and restore jobs.
+enabled = true
+# restic 0.18.0 or newer (Debian 13: apt install restic).
+restic = "/usr/bin/restic"
+# Free space a fallback storage keeps (MiB): a backup to a fallback is not
+# started, or is stopped cleanly, when less would be left.
+fallback_reserve_mib = 1024
+
+[scheduler]
+# Create jobs from schedules, request disks, send reminders, mark missed runs.
+enabled = true
+tick_seconds = 30
+
+[connections]
+# Network and cloud storage (destinations and sources).
+# Upstream rclone 1.75.2 or newer: WebDAV (Nextcloud, ownCloud), Google
+# Drive, OneDrive, other rclone remotes, and any storage used as a source.
+rclone = "/usr/local/bin/rclone"
+# OpenSSH client for SFTP; ssh-keygen and ssh-keyscan must be next to it.
+ssh = "/usr/bin/ssh"
+# Hub-managed mounts (NFS, SMB, rclone) and per-job credential files.
+run_dir = "/run/magpiebox/net"
+# A reachability check gives up after this long.
+probe_seconds = 60
+# A job stops when restic keeps retrying the storage for this long.
+unreachable_minutes = 10
+
+[agents]
+# Agents on other machines (Linux, Windows) connect here with mutual TLS.
+enabled = true
+listen = "0.0.0.0:8444"
+# How agents reach this port, shown in the install command, e.g.
+# "https://backup.example.lan:8444". Default: this host's name.
+# public_url = "https://backup.example.lan:8444"
+# No contact for this long: the agent is offline (agent.offline).
+offline_minutes = 10
+# Agents renew their two-year certificate by themselves when fewer than
+# this many days are left (agent.cert_renewed; agent.cert_expiring warns
+# 14 days before the end if an agent could not renew).
+renew_days_before = 90
+
+[peers]
+# Links to other MagpieBox hubs (sites of one organisation, or partners).
+enabled = true
+# How other hubs reach this one, offered when pairing, e.g.
+# "https://backup.site-a.lan:8443".
+# public_url = "https://backup.site-a.lan:8443"
+# How often each linked hub's state is fetched.
+sync_seconds = 60
+# Warn at pairing when the two clocks differ by more than this.
+max_clock_skew_seconds = 120
+# A call to a linked hub (pairing, sync, actions) gives up after this.
+call_timeout_seconds = 30
+
+[updates]
+# Where the hub looks once a day for newer signed releases (a banner and an
+# update.available event; nothing about this site is sent). Turn the check
+# off in Settings › Updates, or here with url = "". The default is the
+# release server this build was made for (scripts/local-release.sh), else
+# GitHub's release list.
+# url = "http://releases.example.lan:8480/releases.json"

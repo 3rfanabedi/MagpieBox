@@ -1,0 +1,52 @@
+# cargo-deny policy. Licence rule: docs/DECISIONS.md.
+# Adding a licence to `allow` needs the owner's approval; record it in DECISIONS.md.
+
+[graph]
+all-features = true
+# Only the platforms MagpieBox ships for (ADR-001: amd64 + arm64 Linux).
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-unknown-linux-musl",
+]
+
+[advisories]
+# RustSec advisory database (same source as cargo-audit).
+yanked = "deny"
+ignore = [
+    # basic-toml is unmaintained (archived), no vulnerability. Used only at
+    # compile time by askama_derive to parse an optional askama.toml, which
+    # MagpieBox does not ship. Disabling askama's `config` feature would also
+    # disable file-based templates. Review when askama replaces it.
+    # Added 2026-10-25, review by 2027-01-31.
+    { id = "RUSTSEC-2026-0374", reason = "build-time only via askama_derive; no askama.toml parsed" },
+]
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "MPL-2.0",
+    "ISC",          # approved 2026-10-25 (ring, rustls-webpki, …)
+    "Unicode-3.0",  # approved 2026-10-25 (unicode-ident)
+    "Zlib",         # approved 2026-10-25 (foldhash via hashbrown)
+    "0BSD",         # approved 2026-10-25 (quoted_printable via lettre)
+    "AGPL-3.0-only",
+]
+confidence-threshold = 0.9
+
+[licenses.private]
+# Workspace crates are AGPL-3.0-only and never published.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

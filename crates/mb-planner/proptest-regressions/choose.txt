@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc c40617931e7d7e2f96f2e896b132599da6101c492b8833cba3e75ed54cbba820 # shrinks to dests = [Destination { id: "d2", name: "D2", class: Removable, in_service: true, health: Ok, available_now: false, free_bytes: Some(1183000000000), reclaimable_bytes: 97000000000, idle_days: None }], jobs = [DueJob { id: "j4", source_id: "src-j4", source_name: "j4", targets: ["d2"], needed: {}, default_needed: 497000000000, last_destination: None, has_latest: [] }, DueJob { id: "j0", source_id: "src-j0", source_name: "j0", targets: ["d2"], needed: {}, default_needed: 667000000000, last_destination: None, has_latest: [] }]

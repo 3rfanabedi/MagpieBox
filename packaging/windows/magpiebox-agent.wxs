@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  MagpieBox agent for Windows (x64). Built on Linux with wixl (msitools):
+  scripts/build-windows-agent.sh. Install, enrol and start in one go:
+
+    msiexec /i magpiebox-agent.msi /qn HUBURL=https://hub:8444 PIN="sha256//..." TOKEN=mba_...
+
+  The hub's Agents page shows this line with the values filled in. Without
+  TOKEN (an upgrade of an enrolled machine) the files are replaced and the
+  service restarted. Uninstalling keeps C:\ProgramData\MagpieBox (the
+  agent's identity); delete it to forget the enrolment.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="MagpieBox agent" Language="1033" Version="@VERSION@"
+           Manufacturer="MagpieBox" UpgradeCode="23e4376a-4609-48d4-9e17-203a97c92eb8">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
+             Description="MagpieBox agent" Comments="Backs up this machine for MagpieBox."/>
+    <Media Id="1" Cabinet="agent.cab" EmbedCab="yes"/>
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer MagpieBox agent is already installed."/>
+
+    <Property Id="HUBURL" Secure="yes"/>
+    <Property Id="PIN" Secure="yes"/>
+    <Property Id="TOKEN" Secure="yes"/>
+    <!-- Keep the one-time token out of the installer log. -->
+    <Property Id="MsiHiddenProperties" Value="TOKEN"/>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="MagpieBox">
+          <Component Id="Agent" Guid="*" Win64="yes">
+            <File Id="MbAgent" Source="mb-agent.exe" Name="mb-agent.exe" KeyPath="yes"/>
+            <ServiceInstall Id="AgentService" Name="MagpieBoxAgent" DisplayName="MagpieBox agent"
+                            Description="Backs up this machine for MagpieBox." Type="ownProcess"
+                            Start="auto" ErrorControl="normal" Arguments="service"/>
+            <ServiceControl Id="AgentServiceControl" Name="MagpieBoxAgent" Start="install"
+                            Stop="both" Remove="uninstall" Wait="yes"/>
+          </Component>
+          <Component Id="Restic" Guid="*" Win64="yes">
+            <File Id="Restic" Source="restic.exe" Name="restic.exe" KeyPath="yes"/>
+          </Component>
+          <Component Id="Licences" Guid="*" Win64="yes">
+            <File Id="License" Source="LICENSE.txt" Name="LICENSE.txt" KeyPath="yes"/>
+            <File Id="ResticLicense" Source="restic-LICENSE.txt" Name="restic-LICENSE.txt"/>
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+
+    <!-- Enrol before the service starts (as SYSTEM, after the files are in place). -->
+    <CustomAction Id="Enroll" FileKey="MbAgent" Execute="deferred" Impersonate="no" Return="check"
+                  ExeCommand="enroll --url &quot;[HUBURL]&quot; --pin &quot;[PIN]&quot; --token &quot;[TOKEN]&quot;"/>
+    <InstallExecuteSequence>
+      <Custom Action="Enroll" After="InstallFiles">TOKEN AND NOT REMOVE</Custom>
+    </InstallExecuteSequence>
+
+    <Feature Id="Main" Level="1">
+      <ComponentRef Id="Agent"/>
+      <ComponentRef Id="Restic"/>
+      <ComponentRef Id="Licences"/>
+    </Feature>
+  </Product>
+</Wix>

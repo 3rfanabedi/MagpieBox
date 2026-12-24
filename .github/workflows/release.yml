@@ -1,0 +1,200 @@
+name: Release
+
+# A tag v* builds the release tarballs and the ISO and publishes them as a
+# GitHub release; "Run workflow" puts them in a draft release named
+# "preview" instead (only the repository's owners see it), replacing the
+# previous preview.
+#
+# No Actions artifacts: they count against the account's storage (500 MB
+# on a free plan, and a full quota refuses every upload), release files do
+# not. The per-platform builds pass between the jobs as files of a draft
+# release "build-<run>", deleted when the run ends.
+# Started by hand only: releases are made with scripts/local-release.sh and
+# published on your own release server (the repository is private). The
+# tags local-release.sh pushes do not start this workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RESTIC_VERSION: 0.18.0
+
+jobs:
+  staging:
+    name: Staging release for the builds
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${GITHUB_RUN_ID}" --repo "${GITHUB_REPOSITORY}" --draft \
+            --target "${GITHUB_SHA}" --title "build ${GITHUB_RUN_ID} (temporary)" \
+            --notes "Files passed between the jobs of a Release run; deleted when it ends."
+
+  linux:
+    name: Build (linux-${{ matrix.platform }})
+    needs: staging
+    permissions:
+      contents: write
+    strategy:
+      matrix:
+        include:
+          - platform: x86_64
+            arch: amd64
+            runner: ubuntu-24.04
+            restic_sha256: 98f6dd8bf5b59058d04bfd8dab58e196cc2a680666ccee90275a3b722374438e
+          - platform: aarch64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+            restic_sha256: ce18179c25dc5f2e33e3c233ba1e580f9de1a4566d2977e8d9600210363ec209
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust toolchain (from rust-toolchain.toml)
+        run: |
+          command -v rustup || curl -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" show active-toolchain || "$HOME/.cargo/bin/rustup" toolchain install
+      - name: The tag matches the version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "tag ${GITHUB_REF_NAME} but Cargo.toml says $v"; exit 1; }
+      - run: cargo build --release --locked -p mb-hub -p mbctl -p mb-agent
+      - name: restic for the agents (pinned, checksum verified)
+        run: |
+          f="restic_${RESTIC_VERSION}_linux_${{ matrix.arch }}.bz2"
+          curl -sSfLO "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/$f"
+          echo "${{ matrix.restic_sha256 }}  $f" | sha256sum -c -
+          bunzip2 "$f"
+          mkdir -p "bins/linux-${{ matrix.platform }}"
+          install -m 0755 "${f%.bz2}" "bins/linux-${{ matrix.platform }}/restic"
+          install -m 0755 target/release/mb-hub target/release/mbctl target/release/mb-agent "bins/linux-${{ matrix.platform }}/"
+          "bins/linux-${{ matrix.platform }}/mb-hub" --version
+      - name: Hand the build to the release job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar -C bins -cf "linux-${{ matrix.platform }}.tar" "linux-${{ matrix.platform }}"
+          gh release upload "build-${GITHUB_RUN_ID}" "linux-${{ matrix.platform }}.tar" --clobber
+
+  windows:
+    name: Build (Windows agent)
+    needs: staging
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust toolchain (from rust-toolchain.toml)
+        run: |
+          command -v rustup || curl -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" show active-toolchain || "$HOME/.cargo/bin/rustup" toolchain install
+          "$HOME/.cargo/bin/rustup" target add x86_64-pc-windows-gnu
+      - run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64-posix wixl msitools unzip osslsigncode
+      # Authenticode-signed when the repository has a code-signing
+      # certificate (WINDOWS_SIGNING_PFX: the .pfx base64-encoded;
+      # WINDOWS_SIGNING_PASSWORD); unsigned otherwise.
+      - name: Build (signed when a certificate is set)
+        env:
+          WINDOWS_SIGNING_PFX: ${{ secrets.WINDOWS_SIGNING_PFX }}
+          WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+          WINDOWS_SIGNING_TIMESTAMP: http://timestamp.digicert.com
+        run: |
+          [ -n "$WINDOWS_SIGNING_PFX" ] || echo "::warning::no WINDOWS_SIGNING_PFX: the Windows agent and MSI are unsigned"
+          ./scripts/build-windows-agent.sh bins/windows-x86_64
+      - name: Hand the build to the release job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar -C bins -cf windows-x86_64.tar windows-x86_64
+          gh release upload "build-${GITHUB_RUN_ID}" windows-x86_64.tar --clobber
+
+  assemble:
+    name: Tarballs (and the release, for a tag)
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Fetch the builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p bins dl
+          gh release download "build-${GITHUB_RUN_ID}" --dir dl
+          for f in dl/*.tar; do tar -C bins -xf "$f"; done
+          ls bins
+      # The agents' checksums inside each tarball are signed here too.
+      - name: Tarballs
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: ./scripts/build-release.sh bins dist
+      # Signed checksums (install.sh checks them). A tag is never published
+      # unsigned; a preview without the key is a development build.
+      - name: Sign the checksums
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -n "$RELEASE_SIGNING_KEY" ]; then
+            ./scripts/sign-release.sh dist
+          elif [ "${GITHUB_REF_TYPE}" = tag ]; then
+            echo "::error::RELEASE_SIGNING_KEY is not set: a release is never published unsigned (scripts/make-release-key.sh)"; exit 1
+          else
+            echo "::warning::no RELEASE_SIGNING_KEY: this preview is unsigned"
+          fi
+      - name: Installer ISO (Debian netinst, pinned, checksum verified)
+        env:
+          DEBIAN_ISO: debian-13.7.0-amd64-netinst.iso
+          DEBIAN_ISO_SHA512: ef04d0276850d70e4aaec0b55003628660e9631b26e35215a70ab3c8c707294a4b12731bc73c75a932902f703a7c278310ca99df28d6b36fb06d5618d8d0f678
+        run: |
+          sudo apt-get update && sudo apt-get install -y xorriso
+          # The versioned folder while 13.7 is current, the archive after.
+          curl -fsSL -o "$DEBIAN_ISO" "https://cdimage.debian.org/debian-cd/13.7.0/amd64/iso-cd/$DEBIAN_ISO" \
+            || curl -fsSL -o "$DEBIAN_ISO" "https://cdimage.debian.org/cdimage/archive/13.7.0/amd64/iso-cd/$DEBIAN_ISO"
+          echo "${DEBIAN_ISO_SHA512}  $DEBIAN_ISO" | sha512sum -c -
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          ./packaging/iso/build-iso.sh "$DEBIAN_ISO" "dist/magpiebox-$v-linux-amd64.tar.gz" "dist/magpiebox-$v-amd64.iso"
+          (cd dist && sha256sum "magpiebox-$v-amd64.iso" >> SHA256SUMS)
+      - name: Sign the checksums again (with the ISO)
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -n "$RELEASE_SIGNING_KEY" ]; then ./scripts/sign-release.sh dist; else rm -f dist/SHA256SUMS.sig; fi
+      - name: Preview (draft release, replaces the previous one)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete preview --yes --cleanup-tag 2>/dev/null || true
+          gh release create preview dist/* --draft --target "${GITHUB_SHA}" \
+            --title "MagpieBox preview ${GITHUB_SHA::7}" \
+            --notes "Built from ${GITHUB_SHA} by a manual Release run. Not a release: a draft to try the tarballs and the ISO."
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="docs/releases/${GITHUB_REF_NAME}.md"
+          pre=""; case "${GITHUB_REF_NAME}" in *-*) pre="--prerelease" ;; esac
+          gh release create "${GITHUB_REF_NAME}" dist/* --title "MagpieBox ${GITHUB_REF_NAME#v}" \
+            $pre --notes-file "$( [ -f "$notes" ] && echo "$notes" || echo /dev/null )"
+
+  cleanup:
+    name: Remove the staging release
+    needs: [staging, assemble]
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release delete "build-${GITHUB_RUN_ID}" --repo "${GITHUB_REPOSITORY}" --yes || true

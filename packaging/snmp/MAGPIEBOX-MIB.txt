@@ -1,0 +1,265 @@
+MAGPIEBOX-MIB DEFINITIONS ::= BEGIN
+
+--
+-- MagpieBox backup hub: health, backup runs, sources and destinations
+-- (polled through snmpd and mbctl snmp-pass), and one notification per
+-- hub event (sent with snmptrap).
+--
+-- The root is net-snmp's experimental "playpen" arc by default. A site
+-- with its own IANA enterprise number can move the tree there: change
+-- the OID below, the base option of mbctl snmp-pass and the base OID of the SNMP
+-- trap channel to the same value.
+--
+
+IMPORTS
+    MODULE-IDENTITY, OBJECT-TYPE, NOTIFICATION-TYPE,
+    Integer32, Unsigned32, Gauge32, Counter64, TimeTicks
+        FROM SNMPv2-SMI
+    DisplayString, TruthValue
+        FROM SNMPv2-TC
+    OBJECT-GROUP, NOTIFICATION-GROUP, MODULE-COMPLIANCE
+        FROM SNMPv2-CONF
+    netSnmpPlaypen
+        FROM NET-SNMP-MIB;
+
+magpieBox MODULE-IDENTITY
+    LAST-UPDATED "202612240000Z"
+    ORGANIZATION "MagpieBox"
+    CONTACT-INFO "https://github.com/3rfanabedi/MagpieBox"
+    DESCRIPTION  "MagpieBox backup hub."
+    REVISION     "202612240000Z"
+    DESCRIPTION  "First version."
+    ::= { netSnmpPlaypen 7 }
+
+mbNotifications OBJECT IDENTIFIER ::= { magpieBox 0 }
+mbHub           OBJECT IDENTIFIER ::= { magpieBox 1 }
+mbEvent         OBJECT IDENTIFIER ::= { magpieBox 2 }
+mbConformance   OBJECT IDENTIFIER ::= { magpieBox 5 }
+
+-- Hub
+
+mbVersion OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current
+    DESCRIPTION "MagpieBox version." ::= { mbHub 1 }
+mbSite OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current
+    DESCRIPTION "This hub's site name." ::= { mbHub 2 }
+mbUptime OBJECT-TYPE
+    SYNTAX TimeTicks MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Time since the hub service started." ::= { mbHub 3 }
+mbVaultUnlocked OBJECT-TYPE
+    SYNTAX TruthValue MAX-ACCESS read-only STATUS current
+    DESCRIPTION "The vault is unlocked (backups can run)." ::= { mbHub 4 }
+mbResticAvailable OBJECT-TYPE
+    SYNTAX TruthValue MAX-ACCESS read-only STATUS current
+    DESCRIPTION "restic was found and works." ::= { mbHub 5 }
+mbHealth OBJECT-TYPE
+    SYNTAX INTEGER { healthy(0), degraded(1), down(2) }
+    MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Overall health, as the Overview page shows it." ::= { mbHub 6 }
+mbIssuesError OBJECT-TYPE
+    SYNTAX Gauge32 MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Open items that are errors." ::= { mbHub 7 }
+mbIssuesWarning OBJECT-TYPE
+    SYNTAX Gauge32 MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Open items that are warnings." ::= { mbHub 8 }
+mbJobsRunning OBJECT-TYPE
+    SYNTAX Gauge32 MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Jobs running or verifying now." ::= { mbHub 9 }
+mbJobsWaitingForDisk OBJECT-TYPE
+    SYNTAX Gauge32 MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Backups waiting for a USB disk to be plugged in." ::= { mbHub 10 }
+mbRuns24hSucceeded OBJECT-TYPE
+    SYNTAX Gauge32 MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Backup runs that succeeded in the last 24 hours." ::= { mbHub 11 }
+mbRuns24hPartial OBJECT-TYPE
+    SYNTAX Gauge32 MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Backup runs that partly succeeded in the last 24 hours." ::= { mbHub 12 }
+mbRuns24hFailed OBJECT-TYPE
+    SYNTAX Gauge32 MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Backup runs that failed in the last 24 hours." ::= { mbHub 13 }
+mbRuns24hMissed OBJECT-TYPE
+    SYNTAX Gauge32 MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Scheduled backups missed in the last 24 hours." ::= { mbHub 14 }
+mbPlugRequestsOpen OBJECT-TYPE
+    SYNTAX Gauge32 MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Open requests to plug in a disk." ::= { mbHub 15 }
+mbDisksWaiting OBJECT-TYPE
+    SYNTAX Gauge32 MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Plugged-in disks waiting for a decision." ::= { mbHub 16 }
+mbDeliveriesFailed OBJECT-TYPE
+    SYNTAX Gauge32 MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Notifications that could not be delivered." ::= { mbHub 17 }
+mbEventsTotal OBJECT-TYPE
+    SYNTAX Counter64 MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Hub events recorded." ::= { mbHub 18 }
+mbAgentsTotal OBJECT-TYPE
+    SYNTAX Gauge32 MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Enrolled agents." ::= { mbHub 19 }
+mbAgentsOffline OBJECT-TYPE
+    SYNTAX Gauge32 MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Enrolled agents not connected." ::= { mbHub 20 }
+mbPeersActive OBJECT-TYPE
+    SYNTAX Gauge32 MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Partner sites in contact." ::= { mbHub 21 }
+mbPeersStale OBJECT-TYPE
+    SYNTAX Gauge32 MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Partner sites not heard from recently." ::= { mbHub 22 }
+
+-- Sources
+
+mbSourceTable OBJECT-TYPE
+    SYNTAX SEQUENCE OF MbSourceEntry MAX-ACCESS not-accessible STATUS current
+    DESCRIPTION "Backup sources. Rows are numbered in the hub's order;
+                 a number can change when sources are added or removed."
+    ::= { magpieBox 3 }
+mbSourceEntry OBJECT-TYPE
+    SYNTAX MbSourceEntry MAX-ACCESS not-accessible STATUS current
+    DESCRIPTION "One source." INDEX { mbSourceIndex } ::= { mbSourceTable 1 }
+MbSourceEntry ::= SEQUENCE {
+    mbSourceIndex Integer32, mbSourceName DisplayString, mbSourceEnabled TruthValue,
+    mbSourceLastSuccess Unsigned32, mbSourceLastRun INTEGER, mbSourceSnapshots Gauge32 }
+mbSourceIndex OBJECT-TYPE
+    SYNTAX Integer32 (1..2147483647) MAX-ACCESS not-accessible STATUS current
+    DESCRIPTION "Row number." ::= { mbSourceEntry 1 }
+mbSourceName OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Source name." ::= { mbSourceEntry 2 }
+mbSourceEnabled OBJECT-TYPE
+    SYNTAX TruthValue MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Backups of this source are on." ::= { mbSourceEntry 3 }
+mbSourceLastSuccess OBJECT-TYPE
+    SYNTAX Unsigned32 UNITS "seconds" MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Newest succeeded backup, Unix time; 0: none yet." ::= { mbSourceEntry 4 }
+mbSourceLastRun OBJECT-TYPE
+    SYNTAX INTEGER { ok(0), unknown(1), failed(2) }
+    MAX-ACCESS read-only STATUS current
+    DESCRIPTION "How the newest run to each destination went." ::= { mbSourceEntry 5 }
+mbSourceSnapshots OBJECT-TYPE
+    SYNTAX Gauge32 MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Snapshots kept." ::= { mbSourceEntry 6 }
+
+-- Destinations
+
+mbDestinationTable OBJECT-TYPE
+    SYNTAX SEQUENCE OF MbDestinationEntry MAX-ACCESS not-accessible STATUS current
+    DESCRIPTION "Backup destinations (USB disks and online storage). Rows
+                 are numbered in the hub's order."
+    ::= { magpieBox 4 }
+mbDestinationEntry OBJECT-TYPE
+    SYNTAX MbDestinationEntry MAX-ACCESS not-accessible STATUS current
+    DESCRIPTION "One destination." INDEX { mbDestinationIndex } ::= { mbDestinationTable 1 }
+MbDestinationEntry ::= SEQUENCE {
+    mbDestinationIndex Integer32, mbDestinationName DisplayString,
+    mbDestinationKind DisplayString, mbDestinationClass DisplayString,
+    mbDestinationAvailable TruthValue, mbDestinationHealth INTEGER,
+    mbDestinationSizeMiB Gauge32, mbDestinationFreeMiB Gauge32,
+    mbDestinationOldestVerify Unsigned32, mbDestinationState DisplayString }
+mbDestinationIndex OBJECT-TYPE
+    SYNTAX Integer32 (1..2147483647) MAX-ACCESS not-accessible STATUS current
+    DESCRIPTION "Row number." ::= { mbDestinationEntry 1 }
+mbDestinationName OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Destination name." ::= { mbDestinationEntry 2 }
+mbDestinationKind OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current
+    DESCRIPTION "usb_disk, local_path, sftp, s3, ..." ::= { mbDestinationEntry 3 }
+mbDestinationClass OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current
+    DESCRIPTION "offline (removable) or online." ::= { mbDestinationEntry 4 }
+mbDestinationAvailable OBJECT-TYPE
+    SYNTAX TruthValue MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Plugged in and ready, or online and enabled." ::= { mbDestinationEntry 5 }
+mbDestinationHealth OBJECT-TYPE
+    SYNTAX INTEGER { ok(0), warning(1), failing(2) }
+    MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Disk health (SMART) or storage checks." ::= { mbDestinationEntry 6 }
+mbDestinationSizeMiB OBJECT-TYPE
+    SYNTAX Gauge32 UNITS "MiB" MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Capacity; 0: unknown." ::= { mbDestinationEntry 7 }
+mbDestinationFreeMiB OBJECT-TYPE
+    SYNTAX Gauge32 UNITS "MiB" MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Free space when last seen; 0: unknown." ::= { mbDestinationEntry 8 }
+mbDestinationOldestVerify OBJECT-TYPE
+    SYNTAX Unsigned32 UNITS "seconds" MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Oldest last verification of its repositories, Unix time; 0: none."
+    ::= { mbDestinationEntry 9 }
+mbDestinationState OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current
+    DESCRIPTION "active, quarantine, retired, ..." ::= { mbDestinationEntry 10 }
+
+-- Events (in notifications only)
+
+mbEventSeverity OBJECT-TYPE
+    SYNTAX INTEGER { info(1), warning(2), critical(3) }
+    MAX-ACCESS accessible-for-notify STATUS current
+    DESCRIPTION "How serious the event is." ::= { mbEvent 1 }
+mbEventType OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS accessible-for-notify STATUS current
+    DESCRIPTION "Event type, e.g. job.failed or disk.smart_failing." ::= { mbEvent 2 }
+mbEventTitle OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS accessible-for-notify STATUS current
+    DESCRIPTION "One-line summary." ::= { mbEvent 3 }
+mbEventBody OBJECT-TYPE
+    SYNTAX OCTET STRING (SIZE (0..1000)) MAX-ACCESS accessible-for-notify STATUS current
+    DESCRIPTION "Details (UTF-8)." ::= { mbEvent 4 }
+mbEventSite OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS accessible-for-notify STATUS current
+    DESCRIPTION "The site the event is about." ::= { mbEvent 5 }
+mbEventTime OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS accessible-for-notify STATUS current
+    DESCRIPTION "When it happened (RFC 3339, UTC)." ::= { mbEvent 6 }
+mbEventSeq OBJECT-TYPE
+    SYNTAX Unsigned32 MAX-ACCESS accessible-for-notify STATUS current
+    DESCRIPTION "The event's number on the hub." ::= { mbEvent 7 }
+
+mbEventTrap NOTIFICATION-TYPE
+    OBJECTS { mbEventSeverity, mbEventType, mbEventTitle, mbEventBody,
+              mbEventSite, mbEventTime, mbEventSeq }
+    STATUS current
+    DESCRIPTION "A hub event that a notification route sends to this channel."
+    ::= { mbNotifications 1 }
+
+-- Conformance
+
+mbGroups OBJECT IDENTIFIER ::= { mbConformance 1 }
+mbCompliances OBJECT IDENTIFIER ::= { mbConformance 2 }
+
+mbHubGroup OBJECT-GROUP
+    OBJECTS { mbVersion, mbSite, mbUptime, mbVaultUnlocked, mbResticAvailable,
+              mbHealth, mbIssuesError, mbIssuesWarning, mbJobsRunning,
+              mbJobsWaitingForDisk, mbRuns24hSucceeded, mbRuns24hPartial,
+              mbRuns24hFailed, mbRuns24hMissed, mbPlugRequestsOpen,
+              mbDisksWaiting, mbDeliveriesFailed, mbEventsTotal, mbAgentsTotal,
+              mbAgentsOffline, mbPeersActive, mbPeersStale,
+              mbSourceName, mbSourceEnabled, mbSourceLastSuccess,
+              mbSourceLastRun, mbSourceSnapshots,
+              mbDestinationName, mbDestinationKind,
+              mbDestinationClass, mbDestinationAvailable, mbDestinationHealth,
+              mbDestinationSizeMiB, mbDestinationFreeMiB,
+              mbDestinationOldestVerify, mbDestinationState }
+    STATUS current
+    DESCRIPTION "What snmp-pass serves."
+    ::= { mbGroups 1 }
+
+mbEventGroup OBJECT-GROUP
+    OBJECTS { mbEventSeverity, mbEventType, mbEventTitle, mbEventBody,
+              mbEventSite, mbEventTime, mbEventSeq }
+    STATUS current
+    DESCRIPTION "What event notifications carry."
+    ::= { mbGroups 2 }
+
+mbNotificationGroup NOTIFICATION-GROUP
+    NOTIFICATIONS { mbEventTrap }
+    STATUS current
+    DESCRIPTION "Event notifications."
+    ::= { mbGroups 3 }
+
+mbCompliance MODULE-COMPLIANCE
+    STATUS current
+    DESCRIPTION "A MagpieBox hub."
+    MODULE
+        MANDATORY-GROUPS { mbHubGroup, mbEventGroup, mbNotificationGroup }
+    ::= { mbCompliances 1 }
+
+END

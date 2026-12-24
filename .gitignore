@@ -1,0 +1,28 @@
+target/
+*.db
+*.db-wal
+*.db-shm
+.env
+*.key
+*.pem
+/secrets/
+/dist/
+
+# Security assessment: the real scope, raw evidence and working results stay local
+/docs/security/assessment/scope.local.md
+/docs/security/assessment/evidence/
+
+# Private release settings (scripts/local-release.sh)
+/release.local.conf
+__pycache__/
+
+# Internal working notes (plan, decisions, phase reports, spikes): kept on
+# the development machine, not published.
+/docs/PROJECT_PLAN.md
+/docs/DECISIONS.md
+/docs/phases/
+/docs/spikes/
+/docs/upstream/
+/docs/releases/
+/docs/design/redesign-brief.md
+/docs/security/review-phase-9.md
