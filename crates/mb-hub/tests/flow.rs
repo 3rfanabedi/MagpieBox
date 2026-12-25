@@ -167,7 +167,7 @@ async fn setup_login_vault_and_logout_through_the_ui() {
     let r = c
         .post(hub.url("/setup"))
         .form(&[
-            ("token", "vks_wrong"),
+            ("token", "mbs_wrong"),
             ("username", "admin"),
             ("password", PASSWORD),
             ("password2", PASSWORD),
@@ -1348,7 +1348,7 @@ async fn setup_token_guesses_are_limited_and_audited_once() {
         let r = c
             .post(hub.url("/setup"))
             .form(&[
-                ("token", "vks_wrong"),
+                ("token", "mbs_wrong"),
                 ("username", "admin"),
                 ("password", PASSWORD),
                 ("password2", PASSWORD),

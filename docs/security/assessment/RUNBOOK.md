@@ -43,7 +43,7 @@ list is itself worth noting):
 - Web UI and API on 8443 with the hub's own certificate authority; agents
   on 8444, pinned by public key; `/api/v1/...` takes a session cookie
   (`mb_session`, with a CSRF token for changes) or a bearer token
-  (prefix `vkt_`). Roles: viewer, operator, admin. Two-factor is TOTP.
+  (prefix `mbt_`; `vkt_` on tokens made before 1.2.3). Roles: viewer, operator, admin. Two-factor is TOTP.
 - Sign-in limits: 10 failures per address and 50 per user name in 15
   minutes by default; `[server] trusted_proxies` decides whose
   `X-Forwarded-For` is believed.

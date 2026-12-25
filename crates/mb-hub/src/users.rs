@@ -14,7 +14,9 @@ use crate::{
 
 pub const MIN_PASSWORD_LEN: usize = 12;
 pub const SESSION_COOKIE: &str = "mb_session";
-pub const API_TOKEN_PREFIX: &str = "vkt_";
+pub const API_TOKEN_PREFIX: &str = "mbt_";
+/// Tokens created before 1.2.3 carry this prefix; they keep working.
+const LEGACY_API_TOKEN_PREFIX: &str = "vkt_";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct User {
@@ -366,7 +368,7 @@ pub fn create_token(
 /// Resolve a bearer token to (token, owning user). Revoked, expired and
 /// disabled-user tokens resolve to `None`.
 pub fn lookup_token(c: &Connection, secret: &str) -> rusqlite::Result<Option<(ApiToken, User)>> {
-    if !secret.starts_with(API_TOKEN_PREFIX) {
+    if !secret.starts_with(API_TOKEN_PREFIX) && !secret.starts_with(LEGACY_API_TOKEN_PREFIX) {
         return Ok(None);
     }
     let hash = util::sha256(secret.as_bytes());
@@ -510,6 +512,35 @@ mod tests {
             // Expired sessions are removed.
             let n: i64 = c.query_row("SELECT COUNT(*) FROM sessions", [], |r| r.get(0))?;
             assert_eq!(n, 0);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    /// Tokens issued before the prefix changed keep working; a token with
+    /// any other prefix is refused before the database is asked.
+    #[test]
+    fn tokens_with_the_earlier_prefix_still_work() {
+        let db = Db::open_in_memory().unwrap();
+        db.with_sync(|c| {
+            let op = user(c, "operator1", Role::Operator);
+            let (secret, t) = create_token(c, &op, "ci", Role::Operator, None).unwrap();
+            assert!(secret.starts_with("mbt_"));
+            let old = format!(
+                "{LEGACY_API_TOKEN_PREFIX}{}",
+                &secret[API_TOKEN_PREFIX.len()..]
+            );
+            c.execute(
+                "UPDATE api_tokens SET token_hash = ?1 WHERE id = ?2",
+                params![util::sha256(old.as_bytes()), t.id],
+            )?;
+            assert_eq!(lookup_token(c, &old)?.unwrap().0.id, t.id);
+            let other = format!("xxx_{}", &secret[API_TOKEN_PREFIX.len()..]);
+            c.execute(
+                "UPDATE api_tokens SET token_hash = ?1 WHERE id = ?2",
+                params![util::sha256(other.as_bytes()), t.id],
+            )?;
+            assert!(lookup_token(c, &other)?.is_none());
             Ok(())
         })
         .unwrap();

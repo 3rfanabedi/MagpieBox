@@ -1,6 +1,6 @@
 //! Request authentication.
 //!
-//! * API (`/api/v1`): `Authorization: Bearer vkt_…`, or the session cookie
+//! * API (`/api/v1`): `Authorization: Bearer mbt_…`, or the session cookie
 //!   (used by the browser's EventSource). Cookie-authenticated requests that
 //!   change state must send `X-CSRF-Token`.
 //! * UI: the session cookie only; failures redirect to `/login` (or

@@ -24,7 +24,7 @@ pub fn prepare(db: &Db, data_dir: &Path) -> Result<Option<String>> {
         let _ = std::fs::remove_file(&file);
         return Ok(None);
     }
-    let token = format!("vks_{}", util::random_token::<24>());
+    let token = format!("mbs_{}", util::random_token::<24>());
     db.with_sync(|c| {
         c.execute(
             "INSERT INTO setup_token (id, token_hash, created_at) VALUES (1, ?1, ?2)
