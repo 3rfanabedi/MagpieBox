@@ -109,6 +109,7 @@ if ! command -v systemctl >/dev/null || [ ! -d /run/systemd/system ]; then die "
 # 2026-11-16: the installer tried to download "MagpieBox 13 (trixie)").
 # shellcheck source=/dev/null
 OS=$(. /etc/os-release; echo "${ID:-}:${VERSION_ID:-}")
+# shellcheck source=/dev/null
 OS_NAME=$(. /etc/os-release; echo "${PRETTY_NAME:-this system}")
 case "$OS" in
   debian:13|ubuntu:24.04) ;;
@@ -343,8 +344,9 @@ verify_release() {
     return 0
   fi
   if [ -n "$RELEASE_KEY" ]; then
-    [ -f "$dir/SHA256SUMS" ] && [ -f "$dir/SHA256SUMS.sig" ] \
-      || die "no signed checksums next to $name (SHA256SUMS and SHA256SUMS.sig from the same release); --skip-signature installs a build you made yourself"
+    if [ ! -f "$dir/SHA256SUMS" ] || [ ! -f "$dir/SHA256SUMS.sig" ]; then
+      die "no signed checksums next to $name (SHA256SUMS and SHA256SUMS.sig from the same release); --skip-signature installs a build you made yourself"
+    fi
     printf 'magpiebox-release %s\n' "$RELEASE_KEY" > "$WORK/allowed_signers"
     ssh-keygen -Y verify -f "$WORK/allowed_signers" -I magpiebox-release -n magpiebox-release \
       -s "$dir/SHA256SUMS.sig" < "$dir/SHA256SUMS" >/dev/null 2>&1 \

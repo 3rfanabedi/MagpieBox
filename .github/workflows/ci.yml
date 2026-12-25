@@ -1,10 +1,16 @@
 name: CI
 
-# Started by hand only (Actions › CI › Run workflow): the repository is
-# private and its free Actions minutes are limited. Every change is tested
-# on the development machine before it is pushed.
+# Every push to main and every pull request (runs for first-time
+# contributors' pull requests wait for a maintainer's approval).
 on:
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
