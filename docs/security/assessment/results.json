@@ -1241,7 +1241,7 @@
    "title": "hub.db file mode not set to 0600 explicitly (0700 directory protects it)",
    "severity": "Informational",
    "cvss": "-",
-   "status": "open (0600 on installed hubs through the unit's umask; set explicitly on main)"
+   "status": "open in 1.2.2 (0600 on installed hubs through the unit's umask); fixed in 1.2.3"
   },
   {
    "id": "F-004",

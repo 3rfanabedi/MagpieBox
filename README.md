@@ -6,7 +6,7 @@
 
 <p align="center">
 <a href="SECURITY-ASSURANCE.md"><img src="docs/security/assets/badge.svg" alt="security assessment"></a>
-&nbsp;Version 1.2.2 · Free and open source (AGPL-3.0) · Debian 13 / Ubuntu 24.04 · amd64 (arm64 from source)
+&nbsp;Version 1.2.3 · Free and open source (AGPL-3.0) · Debian 13 / Ubuntu 24.04 · amd64 (arm64 from source)
 </p>
 
 <p align="center">
@@ -150,10 +150,12 @@ MagpieBox went through **119 security tests across 20 areas**, mapped to
 OWASP ASVS 4.0.3, the OWASP Web Security Testing Guide, the OWASP API
 Security Top 10, NIST SP 800-115 and the CIS Debian benchmark. Version
 1.2.2: **all 119 passed**, with no open critical, high, medium or low
-finding (one informational item stays open). It took work to get there:
+finding (one informational item stayed open; it is fixed in 1.2.3). It took work to get there:
 1.2.0 passed 94; its 10 findings (2 high) were fixed in 1.2.1, the 1.2.1
 re-test found 4 more and reopened one; all were fixed in 1.2.2 and every fix
-was tested again live.
+was tested again live. 1.2.3 adds the features listed in the
+[changelog](CHANGELOG.md); they are covered by the automated tests, and
+the next re-test will include them.
 Every finding is published, with its fix.
 
 - The full report, by standard and area: [`SECURITY-ASSURANCE.md`](SECURITY-ASSURANCE.md)

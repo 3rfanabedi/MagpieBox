@@ -8,6 +8,11 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases before
 
 ## Unreleased
 
+## [1.2.3] - 2026-12-25
+
+The first release published on GitHub by the release workflow. Updates
+now come from GitHub only.
+
 - Releases come from GitHub only. The hub's update check, `mbctl upgrade`
   and `install.sh` read this repository's GitHub releases and download
   nowhere else; every file is still checked against the release
@@ -53,6 +58,22 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases before
   of an error.
 - The project now has a security policy, contributing guide, code of
   conduct, issue forms and this changelog.
+
+#### Before you upgrade
+
+Hubs installed from a build made for a private release server keep
+looking there for updates. Upgrade them once by hand from this release's
+files: download the tarball for your machine, `SHA256SUMS` and
+`SHA256SUMS.sig` into one folder, then run
+`sudo mbctl upgrade --tarball magpiebox-1.2.3-linux-amd64.tar.gz`. From
+then on they check GitHub. A `[updates] url` line in `hub.toml` is
+ignored (logged at start-up); `url = ""` still turns the check off.
+
+#### Upgrading
+
+- Agents need upgrading: no. Agents from 1.2.2 keep working; upgrade them when convenient.
+- Linked hubs: hubs on 1.2.2 keep working with this one; upgrade them one at a time.
+- Rollback possible: yes (sudo mbctl upgrade --rollback), but this release changes the database (dismissed runs, removed disks): a rollback puts back the copy taken before the upgrade, so changes made after the upgrade are lost. If you added `[updates] check = false` to `hub.toml`, remove it before rolling back: 1.2.2 does not know it.
 
 ## [1.2.2] - 2026-12-25
 
@@ -199,6 +220,7 @@ Nothing to do first. The database gains one migration (new channel kinds).
 - Linked hubs: hubs on 1.1.0 keep working with this one; upgrade them one at a time.
 - Rollback possible: yes (sudo mbctl upgrade --rollback), but this release changes the database: a rollback puts back the copy taken before the upgrade, so changes made after the upgrade are lost.
 
+[1.2.3]: https://github.com/3rfanabedi/MagpieBox/releases/tag/v1.2.3
 [1.2.2]: https://github.com/3rfanabedi/MagpieBox/releases/tag/v1.2.2
 [1.2.1]: https://github.com/3rfanabedi/MagpieBox/releases/tag/v1.2.1
 [1.2.0]: https://github.com/3rfanabedi/MagpieBox/releases/tag/v1.2.0

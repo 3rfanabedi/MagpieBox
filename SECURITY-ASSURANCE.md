@@ -136,7 +136,7 @@ Run against throwaway hubs. The working system was only read, never attacked.
 |---|---|---|---|
 | F-001 | rpcbind listens on all interfaces by default (pulled in by nfs-common) | Medium ~6.5 | fixed |
 | F-002 | Core dumps enabled for the hub service (LimitCORE=infinity) | Low ~3.9 | fixed |
-| F-003 | hub.db file mode not set to 0600 explicitly (0700 directory protects it) | Informational  | open (0600 on installed hubs through the unit's umask; set explicitly on main) |
+| F-003 | hub.db file mode not set to 0600 explicitly (0700 directory protects it) | Informational  | open in 1.2.2 (0600 on installed hubs through the unit's umask); fixed in 1.2.3 |
 | F-004 | Hub service runs as root (now without mount rights or devices; disk work in mb-diskd) | Informational (accepted)  | mitigated |
 | F-005 | Partner quota bypass by chunked upload, unbounded agent log lines and sign-in audit growth | Medium ~4.9 | fixed |
 | F-006 | Code inside the hub service could take over the host (modules, PID 1, remount /, raw system disk) | Medium ~6.8 | fixed |
