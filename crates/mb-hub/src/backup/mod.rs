@@ -3223,10 +3223,14 @@ pub async fn restore_guest(
             && x.chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     };
-    if new_id.is_empty() || !ok(&new_id) || !ok(&storage) {
-        return Err(HubError::BadRequest(
-            "the new guest id or name: letters, digits, '-' and '_' (up to 64), not starting with '-'".into(),
-        ));
+    const RULE: &str = "letters, digits, '-' and '_' (up to 64), not starting with '-'";
+    if new_id.is_empty() || !ok(&new_id) {
+        return Err(HubError::BadRequest(format!(
+            "the new guest id or name: {RULE}"
+        )));
+    }
+    if !ok(&storage) {
+        return Err(HubError::BadRequest(format!("the storage: {RULE}")));
     }
     let (rid, snap) = (repo_id.to_string(), snapshot_id.to_string());
     let (repo, s, src) = state
