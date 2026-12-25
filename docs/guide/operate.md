@@ -26,7 +26,14 @@ something:
    put it back. The **Plug-in assistant** (Disks) shows the same on one
    screen.
 2. **Something failed** (warning or critical): follow the
-   [runbook](runbooks.md) for that notification.
+   [runbook](runbooks.md) for that notification. A failed, partial or
+   missed backup stays under *Needs attention* until a later run of the
+   same job to the same storage succeeds. *Run again* tries now; when you
+   know why and nothing needs doing (a disk was away on purpose, say),
+   **Dismiss** sets that run aside (operators and admins). The run and its
+   log stay in the history, the dismissal is audited, the next scheduled
+   run goes ahead as usual, and *Needs attention again* on the job page
+   takes it back.
 3. **Once a week**, look at the **Overview** (anything listed needs you) and
    **Verification › Copies** (every job's copies, and which ones do not
    count and why).

@@ -1488,11 +1488,17 @@ pub struct JobRow {
     /// Restores of some paths of the snapshot only.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub include: Vec<String>,
+    /// A failed, partial or missed run someone set aside: it no longer
+    /// needs attention (see [`crate::backup::dismiss_job`]).
+    pub dismissed_at: Option<String>,
+    pub dismissed_by: Option<String>,
+    pub dismiss_note: Option<String>,
 }
 
 const JOB_COLS: &str = "id, kind, state, source_id, destination_id, repo_id, snapshot_id, target, \
                         requested_by, created_at, started_at, finished_at, restic_version, result, error, \
-                        schedule_id, due_at, window_end, plug_request_id, eject_after, plan_reason, move_to, include";
+                        schedule_id, due_at, window_end, plug_request_id, eject_after, plan_reason, move_to, include, \
+                        dismissed_at, dismissed_by, dismiss_note";
 
 fn job_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<JobRow> {
     let kind: String = r.get(1)?;
@@ -1527,6 +1533,9 @@ fn job_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<JobRow> {
             .get::<_, Option<String>>(22)?
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default(),
+        dismissed_at: r.get(23)?,
+        dismissed_by: r.get(24)?,
+        dismiss_note: r.get(25)?,
     })
 }
 

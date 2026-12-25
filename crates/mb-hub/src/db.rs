@@ -155,6 +155,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "monitoring_channels",
         include_str!("../migrations/0031_monitoring_channels.sql"),
     ),
+    (
+        32,
+        "job_dismissed",
+        include_str!("../migrations/0032_job_dismissed.sql"),
+    ),
 ];
 
 /// First line of a migration that rebuilds a table other tables refer to

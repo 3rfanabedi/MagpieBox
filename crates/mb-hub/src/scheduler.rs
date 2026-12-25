@@ -1522,6 +1522,9 @@ pub async fn dry_run(state: &Arc<AppState>, at: Option<Timestamp>) -> HubResult<
                     plan_reason: None,
                     move_to: None,
                     include: Vec::new(),
+                    dismissed_at: None,
+                    dismissed_by: None,
+                    dismiss_note: None,
                 });
             }
             let (due, dests) = planner_input(c, &jobs, &views, &sizes)?;

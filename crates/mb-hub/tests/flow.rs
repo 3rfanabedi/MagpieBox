@@ -1480,3 +1480,124 @@ async fn the_site_is_named_at_setup_and_renamed_in_settings() {
     assert_eq!(st["site_name"], "Branch two");
     hub.stop().await;
 }
+
+/// A failed, partial or missed run can be dismissed (operator and up,
+/// audited, undoable); other runs cannot, and viewers cannot dismiss.
+#[tokio::test]
+async fn a_failed_or_missed_run_can_be_dismissed() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = TestHub::start(dir.path(), TlsMode::Off).await;
+    hub.setup("auto_unlock").await;
+    let admin = hub.token("admin", PASSWORD).await;
+    let a = api();
+    {
+        let db = rusqlite::Connection::open(hub.data_dir.join("hub.db")).unwrap();
+        for (id, state) in [
+            ("run-failed", "failed"),
+            ("run-missed", "missed"),
+            ("run-ok", "succeeded"),
+        ] {
+            db.execute(
+                "INSERT INTO jobs (id, kind, state, requested_by, created_at, finished_at, error)
+                 VALUES (?1, 'backup', ?2, 'scheduler', '2026-12-24T10:00:00Z', '2026-12-24T10:00:00Z', 'disk not plugged in')",
+                rusqlite::params![id, state],
+            )
+            .unwrap();
+        }
+    }
+    let r = a
+        .post(hub.url("/api/v1/users"))
+        .bearer_auth(&admin)
+        .json(&json!({ "username": "watcher", "password": "viewer password 1", "role": "viewer" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let viewer = hub.token("watcher", "viewer password 1").await;
+    let dismiss = |t: &str, id: &str, body: Value| {
+        a.post(hub.url(&format!("/api/v1/jobs/{id}/dismiss")))
+            .bearer_auth(t)
+            .json(&body)
+            .send()
+    };
+    assert_eq!(
+        dismiss(&viewer, "run-failed", json!({}))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        dismiss(&admin, "run-ok", json!({})).await.unwrap().status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        dismiss(&admin, "no-such-run", json!({}))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    let r = dismiss(&admin, "run-failed", json!({ "note": "disk replaced" }))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let j: Value = r.json().await.unwrap();
+    assert_eq!(j["state"], "failed", "the run itself is unchanged");
+    assert!(j["dismissed_at"].is_string());
+    assert_eq!(j["dismissed_by"], "admin (token test)");
+    assert_eq!(j["dismiss_note"], "disk replaced");
+    // Without a body too.
+    let r = a
+        .post(hub.url("/api/v1/jobs/run-missed/dismiss"))
+        .bearer_auth(&admin)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    // The job list carries it, and the log says who.
+    let v: Value = a
+        .get(hub.url("/api/v1/jobs/run-failed"))
+        .bearer_auth(&admin)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(v["job"]["dismissed_at"].is_string(), "{v}");
+    assert!(
+        v["log"].as_array().unwrap().iter().any(|l| l["message"]
+            .as_str()
+            .unwrap()
+            .contains("dismissed by admin (token test): disk replaced")),
+        "{v}"
+    );
+    // Undo.
+    let r = dismiss(&admin, "run-failed", json!({ "undo": true }))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert!(r.json::<Value>().await.unwrap()["dismissed_at"].is_null());
+
+    let audit: Vec<Value> = a
+        .get(hub.url("/api/v1/audit?limit=100"))
+        .bearer_auth(&admin)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let actions: Vec<&str> = audit
+        .iter()
+        .map(|e| e["action"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        actions.iter().filter(|a| **a == "job.dismissed").count(),
+        2,
+        "{actions:?}"
+    );
+    assert!(actions.contains(&"job.undismissed"), "{actions:?}");
+    hub.stop().await;
+}

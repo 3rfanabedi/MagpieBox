@@ -59,7 +59,7 @@
       } else if (x.health === 'warning') issues.push({ severity: 'warning', title: name + ' needs attention', detail: x.health_detail || 'SMART warning', action: { label: 'Inspect', href: '#disk/' + x.id } });
     });
     /* A failure stays an issue until a later run of the same source to the
-       same destination succeeds. */
+       same destination succeeds, or someone dismisses it. */
     var seen = {};
     jobs.forEach(function (j) {
       if (j.kind !== 'backup') return;
@@ -67,11 +67,11 @@
       if (seen[k]) return;
       if (['succeeded', 'failed', 'partial', 'missed'].indexOf(j.state) < 0) return;
       seen[k] = true;
-      if (j.state === 'succeeded') return;
+      if (j.state === 'succeeded' || j.dismissed_at) return;
       var age = now - new Date(j.finished_at || j.created_at).getTime();
       if (age > 7 * 864e5) return;
       var src = A.index(d['/backup-jobs'])[j.source_id];
-      issues.push({ severity: j.state === 'failed' ? 'error' : 'warning', title: 'Backup ' + j.state + ': ' + (src ? src.name : 'source') + ' → ' + A.destName(byId[j.destination_id]), detail: j.error || A.ago(j.finished_at), action: { label: 'Open job', href: '#job/' + j.id } });
+      issues.push({ severity: j.state === 'failed' ? 'error' : 'warning', title: 'Backup ' + j.state + ': ' + (src ? src.name : 'source') + ' → ' + A.destName(byId[j.destination_id]), detail: j.error || A.ago(j.finished_at), action: { label: 'Open job', href: '#job/' + j.id }, dismiss: j.id });
     });
     /* Disks plugged in right now that MagpieBox does not use yet: a new
        one waits for approval, one on a port no rule allows is otherwise

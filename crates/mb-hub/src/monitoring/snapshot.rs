@@ -96,7 +96,8 @@ fn unix(t: &str) -> Option<i64> {
 
 struct Db {
     sources: Vec<(String, String, bool)>,
-    last: Vec<(String, String, String, Option<String>)>,
+    /// (source, destination, state, finished, dismissed)
+    last: Vec<(String, String, String, Option<String>, bool)>,
     snaps: BTreeMap<String, i64>,
     verify: BTreeMap<String, String>,
     jobs_24h: BTreeMap<String, u32>,
@@ -115,14 +116,16 @@ fn read_db(c: &Connection) -> rusqlite::Result<Db> {
         .collect::<Result<_, _>>()?;
     // The newest finished backup per source and destination.
     let mut st = c.prepare(
-        "SELECT source_id, destination_id, state, finished_at FROM jobs j
+        "SELECT source_id, destination_id, state, finished_at, dismissed_at IS NOT NULL FROM jobs j
          WHERE kind = 'backup' AND state IN ('succeeded', 'failed', 'partial', 'missed')
            AND finished_at = (SELECT MAX(finished_at) FROM jobs k WHERE k.kind = 'backup'
                 AND k.source_id = j.source_id AND k.destination_id = j.destination_id
                 AND k.state IN ('succeeded', 'failed', 'partial', 'missed'))",
     )?;
     let last = st
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .query_map([], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })?
         .collect::<Result<_, _>>()?;
     let mut st = c.prepare(
         "SELECT source_id, COUNT(*) FROM snapshots WHERE status = 'present' GROUP BY source_id",
@@ -229,7 +232,9 @@ pub async fn take(state: &Arc<AppState>) -> HubResult<Snapshot> {
     let week = util::now() - time::Duration::days(7);
     let mut err = 0u32;
     let mut warn = 0u32;
-    for l in &db.last {
+    // A run someone dismissed no longer needs attention (the per-source
+    // figures above still say how its last run went).
+    for l in db.last.iter().filter(|l| !l.4) {
         let recent =
             l.3.as_deref()
                 .and_then(util::parse_rfc3339)

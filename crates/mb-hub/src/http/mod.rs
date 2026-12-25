@@ -248,6 +248,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/jobs", get(backups::api_jobs))
         .route("/jobs/{id}", get(backups::api_job))
         .route("/jobs/{id}/cancel", post(backups::api_cancel_job))
+        .route("/jobs/{id}/dismiss", post(backups::api_dismiss_job))
         .route("/agents", get(agents::api_list))
         .route("/agents/tokens", post(agents::api_create_token))
         .route("/agents/install", get(agents::api_install))

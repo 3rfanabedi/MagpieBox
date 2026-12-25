@@ -3350,6 +3350,72 @@ pub async fn cancel_job(state: &Arc<AppState>, caller: &Caller, job_id: &str) ->
         .await
 }
 
+/// Set a failed, partial or missed backup aside: someone looked at it and
+/// it no longer needs attention (owner 2026-12-25). Nothing else changes:
+/// the run, its log and error stay, and the next scheduled run goes ahead
+/// as usual. Audited; `undo` takes it back.
+pub async fn dismiss_job(
+    state: &Arc<AppState>,
+    caller: &Caller,
+    job_id: &str,
+    note: Option<String>,
+    undo: bool,
+) -> HubResult<JobRow> {
+    caller.require(Permission::RunJobs)?;
+    let note = note
+        .map(|n| n.trim().chars().take(500).collect::<String>())
+        .filter(|n| !n.is_empty());
+    let (actor, ip, id) = (caller.actor.clone(), caller.ip.clone(), job_id.to_string());
+    state
+        .write(move |tx| {
+            let j = store::job(tx.conn, &id)?.ok_or(HubError::NotFound)?;
+            if !matches!(j.state, JobState::Failed | JobState::Partial | JobState::Missed) {
+                return Err(HubError::Conflict(format!(
+                    "only failed, partial or missed runs can be dismissed; this one is {}",
+                    j.state
+                )));
+            }
+            if undo {
+                if j.dismissed_at.is_none() {
+                    return Ok(j);
+                }
+                tx.conn.execute(
+                    "UPDATE jobs SET dismissed_at = NULL, dismissed_by = NULL, dismiss_note = NULL WHERE id = ?1",
+                    [&id],
+                )?;
+                store::log(tx.conn, &id, "info", &format!("needs attention again ({})", actor.name()))?;
+                tx.audit(&actor, "job.undismissed", Some(&id), Some(&ip), serde_json::json!({}))?;
+            } else {
+                if j.dismissed_at.is_some() {
+                    return Ok(j);
+                }
+                tx.conn.execute(
+                    "UPDATE jobs SET dismissed_at = ?2, dismissed_by = ?3, dismiss_note = ?4 WHERE id = ?1",
+                    rusqlite::params![id, util::now_str(), actor.name(), note],
+                )?;
+                store::log(
+                    tx.conn,
+                    &id,
+                    "info",
+                    &format!(
+                        "dismissed by {}{}",
+                        actor.name(),
+                        note.as_deref().map(|n| format!(": {n}")).unwrap_or_default()
+                    ),
+                )?;
+                tx.audit(
+                    &actor,
+                    "job.dismissed",
+                    Some(&id),
+                    Some(&ip),
+                    serde_json::json!({ "state": j.state.as_str(), "note": note }),
+                )?;
+            }
+            Ok(store::job(tx.conn, &id)?.ok_or(HubError::NotFound)?)
+        })
+        .await
+}
+
 /// Coverage and space figures for a disk page.
 #[derive(Debug, Clone, Serialize)]
 pub struct RepoView {

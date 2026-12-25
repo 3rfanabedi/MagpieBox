@@ -220,15 +220,24 @@
      fold after eight items. */
   var SEV = { error: ['danger', 'alert-octagon'], warning: ['warning', 'alert-triangle'], info: ['info', 'info'] };
   function Attention(p) {
-    var os = R.useState(false), all = os[0], setAll = os[1];
+    var os = R.useState(false), all = os[0], setAll = os[1], act = A.useAction();
     var list = all ? p.issues : p.issues.slice(0, 8);
+    var role = (A.me() || {}).effective_role, op = role === 'admin' || role === 'operator';
+    /* A failed, partial or missed run can be set aside: it stays in the
+       history with its log, the next scheduled run goes ahead as usual. */
+    function dismiss(id) {
+      act.run(A.api('/jobs/' + id + '/dismiss', { method: 'POST', body: {} }).then(p.onChanged), 'Dismissed: it no longer needs attention. The run stays in the history.');
+    }
     return h(F, null,
+      h(A.ActionResult, { action: act }),
       h('div', { className: 'mb-issues app-attn-list', role: 'list', 'aria-label': 'Needs attention' }, list.map(function (it, i) {
         var t = SEV[it.severity] || SEV.info;
         return h('div', { key: i, role: 'listitem', className: 'mb-issue mb-tone-' + t[0] },
           h(MB.Icon, { name: t[1], size: 16 }),
           h('div', { style: { minWidth: 0 } }, h('div', { className: 'mb-issue-title' }, it.title), h('div', { className: 'mb-issue-detail' }, it.detail)),
-          it.action ? h(MB.Button, { size: 'sm', href: it.action.href || '#', iconAfter: 'chevron-right' }, it.action.label) : null);
+          h('div', { className: 'mb-row', style: { gap: 6, flexShrink: 0 } },
+            it.dismiss && op ? h(MB.Button, { size: 'sm', variant: 'ghost', icon: 'x', disabled: act.state.busy, title: 'Set this run aside: it stays in the history, the next run goes ahead as usual', onClick: function () { dismiss(it.dismiss); } }, 'Dismiss') : null,
+            it.action ? h(MB.Button, { size: 'sm', href: it.action.href || '#', iconAfter: 'chevron-right' }, it.action.label) : null));
       })),
       p.issues.length > 8 ? h('div', { className: 'app-attn-more' }, h(MB.Button, { size: 'sm', variant: 'ghost', icon: all ? 'minus-circle' : 'chevron-down', onClick: function () { setAll(!all); } }, all ? 'Show fewer' : 'Show all ' + p.issues.length)) : null);
   }
@@ -273,7 +282,7 @@
     var open = ev.issues.filter(function (i) { return i.severity !== 'info'; }).length;
     return h(F, null, h('div', { className: 'app-overview-band' }, needs), h(MB.BentoGrid, { layout: 'overview', className: ev.issues.length ? 'app-ov-attn' : 'app-ov-calm' },
       ev.issues.length ? h(MB.BentoCard, Object.assign({ area: 'attn', icon: ev.status === 'down' ? 'x-octagon' : open ? 'alert-triangle' : 'info', tone: ev.status === 'down' ? 'danger' : open ? 'warning' : null, title: 'Needs attention',
-        meta: ev.issues.length + (ev.issues.length === 1 ? ' item' : ' items') + (open < ev.issues.length ? ' · ' + (ev.issues.length - open) + ' for your information' : '') }, st), h(Attention, { issues: ev.issues })) : null,
+        meta: ev.issues.length + (ev.issues.length === 1 ? ' item' : ' items') + (open < ev.issues.length ? ' · ' + (ev.issues.length - open) + ' for your information' : '') }, st), h(Attention, { issues: ev.issues, onChanged: core.reload })) : null,
       h(MB.BentoCard, Object.assign({ area: 'health', hero: true, className: 'app-health', tone: ev.status === 'healthy' ? 'good' : ev.status === 'down' ? 'danger' : 'warning', icon: 'activity', title: 'Hub health', meta: status.site_name + ' · evaluated ' + A.utc(new Date().toISOString()),
         actions: h(MB.Button, { size: 'sm', variant: 'ghost', icon: 'refresh', 'aria-label': 'Re-evaluate', onClick: core.reload }) }, st),
         h(MB.HealthPanel, { status: ev.status, verdict: ev.verdict, summary: (ev.issues.length ? ev.issues.length + (ev.issues.length === 1 ? ' open item, listed above' : ' open items, listed above') : 'nothing open') + ' · ' + ev.subsystems.filter(function (s) { return s.state === 'healthy'; }).length + ' of ' + ev.subsystems.length + ' subsystems healthy', subsystems: ev.subsystems, figures: figures(core) })),
@@ -716,7 +725,7 @@
       var k = j.source_id + '>' + j.destination_id;
       if (seen[k]) return;
       seen[k] = true;
-      if (j.state !== 'succeeded') problems.push(j);
+      if (j.state !== 'succeeded' && !j.dismissed_at) problems.push(j);
     });
     var protectedN = sources.filter(function (s) { return s.enabled && repos.some(function (r) { return r.source_id === s.id && r.last_backup_at; }); }).length, enabled = sources.filter(function (s) { return s.enabled; }).length;
     function runs(list, title, icon, empty, filters) {
@@ -763,12 +772,18 @@
     var tone = { succeeded: 'good', failed: 'danger', partial: 'warning', missed: 'warning' }[j.state];
     var cancellable = ['planned', 'waiting_for_disk', 'ready', 'running', 'verifying'].indexOf(j.state) >= 0, stopping = running && v.live && v.live.stopping;
     var role = (A.me() || {}).effective_role, op = role === 'admin' || role === 'operator';
+    var dismissable = op && ['failed', 'partial', 'missed'].indexOf(j.state) >= 0;
+    var dismissBtn = dismissable ? (j.dismissed_at
+      ? h(MB.Button, { key: 'd', size: 'sm', variant: 'ghost', icon: 'alert-triangle', onClick: function () { act.run(A.api('/jobs/' + id + '/dismiss', { method: 'POST', body: { undo: true } }).then(function () { load.reload(); core.reload(); }), 'It needs attention again'); } }, 'Needs attention again')
+      : h(MB.Button, { key: 'd', size: 'sm', variant: 'ghost', icon: 'x', onClick: function () { act.run(A.api('/jobs/' + id + '/dismiss', { method: 'POST', body: {} }).then(function () { load.reload(); core.reload(); }), 'Dismissed: it no longer needs attention. The run and its log stay here; the next scheduled run goes ahead as usual.'); } }, 'Dismiss')) : null;
     var stopRow = cancellable && op ? h('div', { className: 'mb-row', style: { margin: '12px 0' } }, stopping ? h(MB.Button, { icon: 'loader', disabled: true }, 'Stopping…')
       : h(MB.Button, { icon: 'x', onClick: function () { act.run(A.api('/jobs/' + id + '/cancel', { method: 'POST', body: {} }).then(load.reload), running ? 'Stop asked for: the job ends as cancelled once its current step has stopped' : 'Cancelled'); } }, running ? 'Stop job' : 'Cancel job')) : null;
     return h(DetailFrame, { back: '#jobs', backLabel: 'Backup jobs' },
       h(MB.BentoCard, { span: 12, icon: 'jobs', title: j.kind + ': ' + (src ? src.name : '—') + ' → ' + A.destName(dest), meta: 'job ' + A.short(j.id), actions: stopping ? h(MB.Badge, { kind: 'job', state: A.jobState(j.state), label: 'Stopping…' }) : h(MB.Badge, { kind: 'job', state: A.jobState(j.state) }) },
         h(A.ActionResult, { action: act }),
-        j.error ? h(MB.Alert, { tone: tone || 'danger', title: 'Why it did not complete', log: j.error, actions: src && dest && op ? [h(MB.Button, { key: 1, size: 'sm', variant: 'primary', icon: 'refresh', onClick: function () { act.run(A.api('/backup-jobs/' + src.id + '/backup', { method: 'POST', body: { destination_id: dest.id } }).then(function (nj) { location.hash = 'job/' + nj.id; }), 'Queued again'); } }, 'Run again')] : null }, j.plan_reason || '') : null,
+        j.error ? h(MB.Alert, { tone: j.dismissed_at ? 'neutral' : (tone || 'danger'), title: 'Why it did not complete', log: j.error, actions: [src && dest && op ? h(MB.Button, { key: 1, size: 'sm', variant: 'primary', icon: 'refresh', onClick: function () { act.run(A.api('/backup-jobs/' + src.id + '/backup', { method: 'POST', body: { destination_id: dest.id } }).then(function (nj) { location.hash = 'job/' + nj.id; }), 'Queued again'); } }, 'Run again') : null, dismissBtn].filter(Boolean) }, j.plan_reason || '') : null,
+        !j.error && dismissBtn ? h('div', { className: 'mb-row', style: { margin: '12px 0' } }, dismissBtn) : null,
+        j.dismissed_at ? h(MB.Alert, { tone: 'info', title: 'Dismissed: it does not need attention' }, 'By ' + j.dismissed_by + ', ' + A.dateTime(j.dismissed_at) + (j.dismiss_note ? ': ' + j.dismiss_note : '') + '. The next scheduled run goes ahead as usual.') : null,
         running ? h(A.LiveJob, { live: v.live, label: j.kind }) : null,
         running ? stopRow : null,
         running ? null : h('div', { className: 'mb-metrics' },

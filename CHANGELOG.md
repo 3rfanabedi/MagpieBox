@@ -20,6 +20,10 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases before
   this hub, or Sites › This hub; admins only, audited). Linked hubs show
   the new name after their next sync. The name in `hub.toml` is only the
   starting value.
+- A failed, partial or missed backup can be dismissed from the
+  Overview's *Needs attention* list or its job page (operators and
+  admins; audited, and undoable). The run stays in the history; until now
+  the only way out was to run it again.
 - Formatting a new disk accepts the size as the dialog shows it ("5.00
   TB", also "5.0 TB" or the byte count); before, "5.0 TB" was shown but
   only "5.00 TB" was accepted.

@@ -408,3 +408,28 @@ pub async fn api_cancel_job(
 ) -> HubResult<Json<JobRow>> {
     Ok(Json(backup::cancel_job(&state, &p.caller, &id).await?))
 }
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DismissReq {
+    /// Why, for the job log and the audit log.
+    #[serde(default)]
+    pub note: Option<String>,
+    /// Take a dismissal back: the run needs attention again.
+    #[serde(default)]
+    pub undo: bool,
+}
+
+/// `POST /api/v1/jobs/{id}/dismiss`: a failed, partial or missed run no
+/// longer needs attention.
+pub async fn api_dismiss_job(
+    State(state): State<Arc<AppState>>,
+    ApiAuth(p): ApiAuth,
+    Path(id): Path<String>,
+    body: Option<Json<DismissReq>>,
+) -> HubResult<Json<JobRow>> {
+    let r = body.map(|Json(r)| r).unwrap_or_default();
+    Ok(Json(
+        backup::dismiss_job(&state, &p.caller, &id, r.note, r.undo).await?,
+    ))
+}

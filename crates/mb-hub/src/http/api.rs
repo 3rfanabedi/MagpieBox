@@ -822,7 +822,7 @@ pub async fn revoke_token(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 pub struct SiteNameReq {
     pub name: String,
 }
