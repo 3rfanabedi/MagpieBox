@@ -416,7 +416,8 @@ pub async fn list(state: &Arc<AppState>) -> HubResult<Vec<DestinationView>> {
             let mut st = c.prepare(
                 "SELECT d.id, COUNT(r.id) FROM destinations d LEFT JOIN repositories r
                  ON r.destination_id = d.id
-                 WHERE (d.class = 'online' AND d.state != 'retired') OR (d.class = 'removable' AND d.registered_at IS NOT NULL)
+                 WHERE d.removed_at IS NULL
+                   AND ((d.class = 'online' AND d.state != 'retired') OR (d.class = 'removable' AND d.registered_at IS NOT NULL))
                  GROUP BY d.id",
             )?;
             let counts: Vec<(String, i64)> = st
@@ -1490,7 +1491,7 @@ pub async fn update(
 
 /// Backup jobs and schedules that use a destination (to read from it or
 /// to write to it), by name.
-fn users_of(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Vec<String>> {
+pub(crate) fn users_of(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Vec<String>> {
     let mut v = readers_of(c, id)?;
     v.extend(writers_of(c, id)?);
     v.sort();

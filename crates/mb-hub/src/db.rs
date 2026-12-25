@@ -160,6 +160,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "job_dismissed",
         include_str!("../migrations/0032_job_dismissed.sql"),
     ),
+    (
+        33,
+        "disk_removed",
+        include_str!("../migrations/0033_disk_removed.sql"),
+    ),
 ];
 
 /// First line of a migration that rebuilds a table other tables refer to

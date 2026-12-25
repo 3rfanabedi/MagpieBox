@@ -354,7 +354,7 @@
   /* Disks & storage: a summary band, then one tab at a time (#disks/<tab>):
      USB disks (the shelf), online storage, other sites, the plug-in
      assistant, devices & allow-rules, labels. */
-  var DISK_TABS = ['usb', 'online', 'sites', 'plug', 'devices', 'labels'];
+  var DISK_TABS = ['usb', 'online', 'offline', 'sites', 'plug', 'devices', 'labels'];
   var ATTENTION = ['attention', 'failed', 'quarantined', 'new'];
 
   window.MBPages.disks = function Disks(p) {
@@ -374,12 +374,14 @@
     var tabs = [
       { id: 'usb', label: 'USB disks', icon: 'drive', count: attn ? String(attn) : null, tone: 'warning', countLabel: 'need attention' },
       { id: 'online', label: 'Online storage', icon: 'cloud', count: onlineOn - reach ? String(onlineOn - reach) : null, tone: 'warning', countLabel: 'unreachable' },
+      { id: 'offline', label: 'Offline', icon: 'unplug' },
       linked ? { id: 'sites', label: 'At other sites', icon: 'sites' } : null,
       { id: 'plug', label: 'Plug-in assistant', icon: 'plug', count: plugs.length ? String(plugs.length) : null, tone: 'info', countLabel: 'requested' },
       { id: 'devices', label: 'Devices & allow-rules', icon: 'shield' },
       { id: 'labels', label: 'Labels', icon: 'catalogue' }
     ];
     var body = tab === 'online' ? h(OnlineTab, { core: core, list: online })
+      : tab === 'offline' ? h(OfflineTab, { core: core, online: online })
       : tab === 'sites' ? h(OtherSites)
       : tab === 'plug' ? h('div', { className: 'mb-span-12 app-embed' }, h(window.MBPages.plug, { core: core, route: { id: null }, embedded: true }))
       : tab === 'devices' ? h('div', { className: 'mb-span-12 app-embed' }, h(window.MBPages.devices, { embedded: true }))
@@ -444,6 +446,71 @@
           d.health_detail && s !== 'connected' ? h('div', { className: 'mb-t3' }, d.health_detail) : null,
           d.kept_offsite ? h('div', { className: 'mb-t3' }, 'kept offsite') : null);
       })));
+  }
+
+  /* Offline: every USB disk that is not plugged in (on the shelf, lost,
+     retired, and new or foreign disks that were unplugged before they were
+     formatted) and online storage that is off or cannot be reached, with
+     what can be done about each (owner 2026-12-25). */
+  var OFF_WORD = { on_shelf: 'on the shelf', requested: 'asked for', lost: 'lost', retired: 'retired', quarantine: 'quarantined', new: 'new, never formatted', unknown_foreign: 'has other data, never formatted', formatting: 'formatting was cut short' };
+  /* The name the hub uses in messages and typed confirmations. */
+  function hubName(d) { return d.name || ((d.model || 'disk') + ' ' + (d.serial || '(no serial)')); }
+  function OfflineTab(p) {
+    var load = A.useLoad(['/disks']), act = A.useAction(), dl = R.useState(null), dialog = dl[0], setDialog = dl[1], admin = A.can('admin');
+    var fs = R.useState('all'), f = fs[0], setF = fs[1];
+    if (!load.data) return h(MB.BentoCard, Object.assign({ span: 12, title: 'Offline' }, A.cardState(load)));
+    var repos = p.core.data['/repositories'] || [];
+    var count = function (id) { return repos.filter(function (r) { return r.destination_id === id; }).length; };
+    var disks = (load.data['/disks'] || []).filter(function (d) { return !d.attached; });
+    var shown = disks.filter(function (d) { return f === 'all' ? d.state !== 'retired' : f === 'retired' ? d.state === 'retired' : f === 'lost' ? d.state === 'lost' : d.state === 'new' || d.state === 'unknown_foreign' || d.state === 'formatting'; });
+    var off = p.online.filter(function (d) { return !d.enabled || A.diskState(d) !== 'connected'; });
+    function done(r) { load.reload(); p.core.reload(); return r; }
+    function run(path, method, body, msg) { setDialog(null); act.run(A.api(path, { method: method, body: body || {} }).then(done), msg); }
+    function actions(d) {
+      if (!admin) return null;
+      var n = count(d.id), name = A.destName(d), never = !d.seq_number && (d.state === 'new' || d.state === 'unknown_foreign');
+      var b = [];
+      if (d.state === 'on_shelf' || d.state === 'requested') b.push(h(MB.Button, { key: 'l', size: 'sm', variant: 'ghost', icon: 'alert-triangle', onClick: function () { setDialog({ lost: d }); } }, 'Mark lost…'));
+      if (d.state === 'lost') b.push(h(MB.Button, { key: 'f', size: 'sm', variant: 'ghost', icon: 'check', onClick: function () { run('/disks/' + d.id + '/found', 'POST', {}, name + ' is back on the shelf'); } }, 'Found it'));
+      if (['on_shelf', 'requested', 'lost', 'quarantine'].indexOf(d.state) >= 0) b.push(h(MB.Button, { key: 'r', size: 'sm', variant: 'ghost', icon: 'archive', onClick: function () { setDialog({ retire: d, n: n }); } }, 'Retire…'));
+      if (never || ((d.state === 'lost' || d.state === 'retired') && !n)) b.push(h(MB.Button, { key: 'x', size: 'sm', variant: 'ghost', icon: 'trash', onClick: function () { setDialog({ remove: d, never: never }); } }, 'Remove…'));
+      return h('div', { className: 'mb-row', style: { justifyContent: 'flex-end', flexWrap: 'wrap' } }, b);
+    }
+    var o = dialog || {};
+    return h(F, null,
+      h(MB.BentoCard, { span: 12, flush: true, icon: 'unplug', title: 'USB disks not plugged in', meta: disks.filter(function (d) { return d.state !== 'retired'; }).length + ' · ' + disks.filter(function (d) { return d.state === 'retired'; }).length + ' retired' },
+        h(A.ActionResult, { action: act }),
+        h('div', { className: 'app-toolbar app-pad' }, h(A.Chips, { label: 'Show', value: f, onChange: setF, options: [['all', 'In use'], ['lost', 'Lost'], ['never', 'Never formatted'], ['retired', 'Retired']] })),
+        h(A.Table, { cols: ['Disk', 'Model / serial', 'Size', 'State', 'Last plugged in', 'Backups', ''], empty: 'No disk in this view.', rows: shown.map(function (d) {
+          return h('tr', { key: d.id },
+            h('td', null, h('a', { href: '#disk/' + d.id }, h('b', null, A.destName(d)))),
+            h('td', null, d.model || '—', h('div', { className: 'mb-mono mb-t3' }, d.serial || '')),
+            h('td', { className: 'mb-mono' }, A.bytes(d.size_bytes, 1)),
+            h('td', null, h(MB.Badge, { kind: 'disk', state: A.diskState(d), label: OFF_WORD[d.state] || d.state.replace(/_/g, ' ') }), d.notes ? h('div', { className: 'mb-t3' }, d.notes) : null),
+            h('td', { className: 'mb-mono' }, d.last_plugged_at ? A.ago(d.last_plugged_at) : A.ago(d.last_seen_at || d.first_seen_at)),
+            h('td', { className: 'mb-mono' }, String(count(d.id))),
+            h('td', { className: 'r' }, actions(d)));
+        }) }),
+        h('p', { className: 'mb-hint app-pad' }, 'Retire a disk you will not use again: its backups stay readable and listed. Remove takes a disk out of this list for good: only one never formatted here, or a lost or retired disk that holds no backups.')),
+      h(MB.BentoCard, { span: 12, flush: true, icon: 'cloud', title: 'Online storage that is off or unreachable', meta: String(off.length) },
+        h(A.Table, { cols: ['Storage', 'Kind', 'State', 'Why', ''], empty: 'All online storage is on and reachable.', rows: off.map(function (d) {
+          return h('tr', { key: d.id },
+            h('td', null, h('a', { href: '#storage/' + d.id }, h('b', null, A.destName(d)))),
+            h('td', null, A.kindLabel(d)),
+            h('td', null, h(MB.Badge, { kind: 'disk', state: A.diskState(d), label: !d.enabled ? 'disabled' : 'unreachable' })),
+            h('td', { className: 'mb-t3' }, d.health_detail || (d.enabled ? 'the last connection attempt failed' : 'turned off')),
+            h('td', { className: 'r' }, h(MB.Button, { size: 'sm', href: '#storage/' + d.id, iconAfter: 'chevron-right' }, admin ? 'Test, change or remove' : 'Open')));
+        }) })),
+      o.lost ? h(MB.ConfirmDialog, { icon: 'alert-triangle', title: 'Mark ' + A.destName(o.lost) + ' as lost?', description: 'Use this for a disk that is missing. The planner stops asking for it; its backups stay listed but count as unreachable. Found it later? Press Found it.',
+        details: { Disk: A.destName(o.lost) + ' · ' + (o.lost.serial || '') }, confirmText: 'lost', actionLabel: 'Mark lost',
+        onCancel: function () { setDialog(null); }, onConfirm: function () { run('/disks/' + o.lost.id + '/mark-lost', 'POST', {}, A.destName(o.lost) + ' marked lost'); } }) : null,
+      o.retire ? h(MB.ConfirmDialog, { icon: 'archive', title: 'Retire ' + A.destName(o.retire) + '?', description: 'A retired disk is never used again. Its backups stay readable with plain restic and stay listed in the Catalogue.',
+        details: { Disk: A.destName(o.retire) + ' · ' + (o.retire.serial || '') + ' · ' + (OFF_WORD[o.retire.state] || o.retire.state), Repositories: String(o.n) },
+        impact: 'The planner stops choosing this disk; the name is not reused.', confirmText: 'retire ' + A.destName(o.retire), actionLabel: 'Retire disk',
+        onCancel: function () { setDialog(null); }, onConfirm: function () { run('/disks/' + o.retire.id + '/retire', 'POST', {}, A.destName(o.retire) + ' retired'); } }) : null,
+      o.remove ? h(MB.ConfirmDialog, { icon: 'trash', title: 'Remove ' + hubName(o.remove) + ' from the inventory?', description: o.never ? 'It was never formatted here and holds nothing of MagpieBox. If it is plugged in again it shows up as a new disk.' : 'It holds no backups. It is retired and no longer listed; its history stays in the activity log.',
+        details: { Disk: A.destName(o.remove) + ' · ' + (o.remove.serial || '') + ' · ' + A.bytes(o.remove.size_bytes, 1) }, confirmText: 'remove ' + hubName(o.remove), actionLabel: 'Remove',
+        onCancel: function () { setDialog(null); }, onConfirm: function () { run('/disks/' + o.remove.id, 'DELETE', { confirm: 'remove ' + hubName(o.remove) }, hubName(o.remove) + ' removed'); } }) : null);
   }
 
   /* Labels: a preview of each disk's label, printed one by one in a chosen

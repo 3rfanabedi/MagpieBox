@@ -34,6 +34,12 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases before
   formats only a disk whose scan passed within the last day and that
   SMART does not call failing. Registered disks can run the quick scan
   from Tools too.
+- Disk inventory has an **Offline** tab: every USB disk that is not
+  plugged in (on the shelf, lost, retired, or unplugged before it was
+  formatted) and online storage that is off or unreachable, with Mark
+  lost, Found it, Retire and a new Remove (`DELETE /api/v1/disks/{id}`,
+  typed confirmation, audited) for disks never formatted here and lost or
+  retired disks without backups.
 - Formatting a new disk accepts the size as the dialog shows it ("5.00
   TB", also "5.0 TB" or the byte count); before, "5.0 TB" was shown but
   only "5.00 TB" was accepted.

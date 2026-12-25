@@ -78,6 +78,16 @@ something:
   another destination, reads them back, then retires it. Never just throw a
   disk away while it holds the only copy of something: the Copies page
   tells you.
+- **Disks that are not plugged in** are all on **Disk inventory ›
+  Offline**: shelf disks, lost and retired ones, and new or foreign disks
+  that were unplugged before they were formatted, with online storage that
+  is turned off or cannot be reached. From there an admin can *Mark lost…*
+  a missing disk (the planner stops asking for it), say *Found it*,
+  *Retire…* a disk that will not be used again (its backups stay readable
+  and listed), or *Remove…* it from the inventory for good (type `remove
+  <name>`; audited). Remove is only for a disk never formatted here
+  (plugged in again, it is a new disk) or a lost or retired disk that
+  holds no backups.
 - **Eject before unplugging**: *Eject* (or the safe-to-unplug notification
   after a job) unmounts it and powers it down.
 - **How a disk is recognised, and the limit**: a disk is known by its

@@ -1744,3 +1744,102 @@ pub async fn delete_rule(state: &Arc<AppState>, caller: &Caller, rule_id: &str) 
         })
         .await
 }
+
+/// What [`remove`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Removed {
+    /// A disk that was never formatted here: plugged in again it is a
+    /// new disk with a new record.
+    Forgotten,
+    /// A registered disk (lost or retired) without backups: retired and
+    /// out of the inventory.
+    Hidden,
+}
+
+/// Take a USB disk that is not plugged in out of the inventory (owner
+/// 2026-12-25). Only one that was never formatted here, or a lost or
+/// retired disk that holds no backups and that no schedule names; typed
+/// confirmation `remove <name>`; audited.
+pub async fn remove(
+    state: &Arc<AppState>,
+    caller: &Caller,
+    disk_id: &str,
+    confirm: &str,
+) -> HubResult<Removed> {
+    caller.require(Permission::ManageDisks)?;
+    ensure_not_busy(state, disk_id).await?;
+    if state.disks.find_by_disk(disk_id).await.is_some() {
+        return Err(HubError::Conflict(
+            "the disk is plugged in: unplug it first".into(),
+        ));
+    }
+    let (id, actor, ip, confirm) = (
+        disk_id.to_string(),
+        caller.actor.clone(),
+        caller.ip.clone(),
+        confirm.trim().to_string(),
+    );
+    state
+        .write(move |tx| {
+            let d = catalog::get(tx.conn, &id)?.ok_or(HubError::NotFound)?;
+            if d.is_online() {
+                return Err(HubError::BadRequest(
+                    "online storage is removed from its own page".into(),
+                ));
+            }
+            if d.removed_at.is_some() {
+                return Err(HubError::NotFound);
+            }
+            let name = d.display();
+            let want = format!("remove {name}");
+            if confirm != want {
+                return Err(HubError::BadRequest(format!("type {want} to confirm")));
+            }
+            let details = serde_json::json!({
+                "id": d.id, "serial": d.serial, "model": d.model,
+                "size_bytes": d.size_bytes, "state": d.state.as_str(),
+            });
+            let never_registered = d.seq_number.is_none()
+                && matches!(d.state, DiskState::New | DiskState::UnknownForeign);
+            // Rows stay (disk events are append-only, audit entries refer
+            // to them); lists and the matching of plugged-in disks leave
+            // removed ones out.
+            let how = if never_registered {
+                Removed::Forgotten
+            } else {
+                if !matches!(d.state, DiskState::Lost | DiskState::Retired) {
+                    return Err(HubError::Conflict(format!(
+                        "{name} is {}: only lost or retired disks, and disks never formatted here, \
+                         can be removed (retire it first)",
+                        d.state.as_str().replace('_', " ")
+                    )));
+                }
+                if !crate::backup::store::repos_on_destination(tx.conn, &id)?.is_empty() {
+                    return Err(HubError::Conflict(format!(
+                        "{name} holds backups: it stays listed (retired) so they can still be found and restored"
+                    )));
+                }
+                let used = crate::destinations::users_of(tx.conn, &id)?;
+                if !used.is_empty() {
+                    return Err(HubError::Conflict(format!(
+                        "still named by {}; change those first",
+                        used.join(", ")
+                    )));
+                }
+                if d.state == DiskState::Lost {
+                    catalog::apply(tx.conn, &id, DiskEvent::Retire)?;
+                    catalog::set_retired(tx.conn, &id)?;
+                }
+                Removed::Hidden
+            };
+            tx.conn.execute(
+                "UPDATE destinations SET removed_at = ?2, enabled = 0 WHERE id = ?1",
+                rusqlite::params![id, util::now_str()],
+            )?;
+            catalog::record(tx.conn, &id, "removed", serde_json::json!({ "by": actor.name() }))?;
+            tx.audit(&actor, "disk.removed", Some(&name), Some(&ip), details)?;
+            Ok(how)
+        })
+        .await
+}

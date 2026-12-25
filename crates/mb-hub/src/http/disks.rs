@@ -348,3 +348,22 @@ pub async fn page_labels(
         Err(e) => HubError::Internal(e).into_response(),
     }
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemoveReq {
+    /// `remove <name>`.
+    pub confirm: String,
+}
+
+/// `DELETE /api/v1/disks/{id}`: take a USB disk that is not plugged in
+/// out of the inventory (see [`disks::remove`]).
+pub async fn api_remove(
+    State(state): State<Arc<AppState>>,
+    ApiAuth(p): ApiAuth,
+    Path(id): Path<String>,
+    Json(r): Json<RemoveReq>,
+) -> HubResult<Json<serde_json::Value>> {
+    let how = disks::remove(&state, &p.caller, &id, &r.confirm).await?;
+    Ok(Json(serde_json::json!({ "removed": how })))
+}

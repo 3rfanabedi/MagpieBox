@@ -147,7 +147,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/plan/dry-run", get(schedules::api_dry_run))
         .route("/plan/forecast", get(schedules::api_forecast))
         .route("/disks", get(disks::api_list))
-        .route("/disks/{id}", get(disks::api_get))
+        .route("/disks/{id}", get(disks::api_get).delete(disks::api_remove))
         .route("/disks/{id}/approve-format", post(disks::api_approve))
         .route("/disks/{id}/eject", post(disks::api_eject))
         .route("/disks/{id}/consolidate", post(assurance::api_consolidate))

@@ -134,6 +134,18 @@ impl Hub {
         }
         panic!("the quick scan of {disk} never ended");
     }
+    async fn delete(&self, path: &str, body: Value) -> (StatusCode, Value) {
+        let r = self
+            .c()
+            .delete(format!("{}{path}", self.base))
+            .bearer_auth(&self.token)
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        let s = r.status();
+        (s, r.json().await.unwrap_or(Value::Null))
+    }
     async fn post(&self, path: &str, body: Value) -> (StatusCode, Value) {
         let r = self
             .c()
@@ -516,5 +528,105 @@ async fn a_disk_read_too_early_is_looked_at_again() {
         before,
         "no second 'new disk' event"
     );
+    hub.stop().await;
+}
+
+/// Disks that are not plugged in can be taken out of the inventory: one
+/// never formatted here is deleted (plugged in again it is new again), a
+/// lost disk without backups is hidden with its history kept. Plugged-in
+/// disks, and disks still in service, are refused.
+#[tokio::test]
+async fn unplugged_disks_can_be_removed_from_the_inventory() {
+    let hub = start().await;
+    hub.post("/api/v1/allow-rules", json!({ "kind": "any_usb" }))
+        .await;
+    let ids = |v: Value| -> Vec<String> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+
+    // A new disk, never formatted.
+    hub.fake.plug(
+        blank_usb_disk("sdb", "WD-ONCE", SIZE),
+        healthy_smart("WD-ONCE"),
+    );
+    let dev = hub.wait_device(|d| d["status"] == "new").await;
+    let once = dev["disk_id"].as_str().unwrap().to_string();
+    let url = format!("/api/v1/disks/{once}");
+    let name = hub.get(&url).await["disk"]["model"]
+        .as_str()
+        .map(str::to_string);
+    let name = format!("{} WD-ONCE", name.unwrap_or_else(|| "disk".into()));
+    let (s, b) = hub
+        .delete(&url, json!({ "confirm": format!("remove {name}") }))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "still plugged in: {b}");
+    hub.fake.unplug("sdb").unwrap();
+    hub.wait_gone("sdb").await;
+    let (s, b) = hub.delete(&url, json!({ "confirm": "remove it" })).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "typed confirmation: {b}");
+    let (s, b) = hub
+        .delete(&url, json!({ "confirm": format!("remove {name}") }))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(b["removed"], "forgotten");
+    assert!(!ids(hub.get("/api/v1/destinations").await).contains(&once));
+    let (s, _) = hub
+        .delete(&url, json!({ "confirm": format!("remove {name}") }))
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "removed once");
+    // Plugged in again: a new disk with a new record.
+    hub.fake.plug(
+        blank_usb_disk("sdb", "WD-ONCE", SIZE),
+        healthy_smart("WD-ONCE"),
+    );
+    let dev = hub.wait_device(|d| d["status"] == "new").await;
+    assert_ne!(dev["disk_id"].as_str().unwrap(), once);
+    let again = dev["disk_id"].as_str().unwrap().to_string();
+
+    // Registered, on the shelf: refused until it is lost (or retired).
+    hub.quick_scan(&again).await;
+    let (s, b) = hub
+        .post(
+            &format!("/api/v1/disks/{again}/approve-format"),
+            approve("WD-ONCE", "4.00 TB", ""),
+        )
+        .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{b}");
+    hub.wait_device(|d| d["status"] == "ready").await;
+    let (s, _) = hub
+        .post(&format!("/api/v1/disks/{again}/eject"), json!({}))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    hub.fake.unplug("sdb").unwrap();
+    hub.wait_gone("sdb").await;
+    let url = format!("/api/v1/disks/{again}");
+    let (s, b) = hub
+        .delete(&url, json!({ "confirm": "remove MBX-01" }))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "on the shelf: {b}");
+    let (s, b) = hub
+        .post(&format!("/api/v1/disks/{again}/mark-lost"), json!({}))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let (s, b) = hub
+        .delete(&url, json!({ "confirm": "remove MBX-01" }))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(b["removed"], "hidden");
+    assert!(!ids(hub.get("/api/v1/destinations").await).contains(&again));
+    let d = hub.get(&url).await;
+    assert_eq!(d["error"], "not_found", "out of the inventory: {d}");
+    let audit = hub.get("/api/v1/audit?limit=100").await;
+    let n = audit
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["action"] == "disk.removed")
+        .count();
+    assert_eq!(n, 2, "{audit}");
     hub.stop().await;
 }

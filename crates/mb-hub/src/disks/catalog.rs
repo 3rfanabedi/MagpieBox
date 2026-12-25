@@ -60,6 +60,8 @@ pub struct Disk {
     pub use_store: bool,
     /// SMART counts an admin accepted (warns only above them).
     pub smart_accepted: Option<mb_disk::smart::Accepted>,
+    /// Taken out of the inventory (see [`crate::disks::remove`]).
+    pub removed_at: Option<String>,
 }
 
 impl Disk {
@@ -89,7 +91,8 @@ const COLS: &str = "id, seq_number, name, serial, wwn, model, size_bytes, filesy
                     state, health, health_detail, usb_vendor_id, usb_product_id, usb_driver, \
                     smart_device_type, unreliable_serial, foreign_reason, first_seen_at, registered_at, \
                     last_seen_at, last_plugged_at, free_bytes_last, total_bytes_last, notes, retired_at, \
-                    class, kind, location, enabled, settings, offsite, use_from, use_store, smart_accepted";
+                    class, kind, location, enabled, settings, offsite, use_from, use_store, smart_accepted, \
+                    removed_at";
 
 fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Disk> {
     let state: String = r.get(10)?;
@@ -136,12 +139,14 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Disk> {
         smart_accepted: r
             .get::<_, Option<String>>(35)?
             .and_then(|j| serde_json::from_str(&j).ok()),
+        removed_at: r.get(36)?,
     })
 }
 
 pub fn list(c: &Connection) -> rusqlite::Result<Vec<Disk>> {
     let mut stmt = c.prepare(&format!(
-        "SELECT {COLS} FROM destinations WHERE class = 'removable' ORDER BY seq_number IS NULL, seq_number, first_seen_at"
+        "SELECT {COLS} FROM destinations WHERE class = 'removable' AND removed_at IS NULL \
+         ORDER BY seq_number IS NULL, seq_number, first_seen_at"
     ))?;
     let rows = stmt.query_map([], row)?;
     rows.collect()

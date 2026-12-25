@@ -1421,3 +1421,70 @@ async fn a_new_disk_is_checked_before_it_can_be_formatted() {
     );
     let _ = hub.stop.send(());
 }
+
+/// Disk inventory › Offline: a disk that was unplugged before it was
+/// formatted is listed with what can be done, and removed for good.
+#[tokio::test(flavor = "multi_thread")]
+async fn offline_disks_are_listed_and_can_be_removed() {
+    if !chromium_present() {
+        eprintln!("Chromium not found; skipping");
+        return;
+    }
+    let hub = start().await;
+    hub.post("/api/v1/allow-rules", json!({ "kind": "any_usb" }))
+        .await;
+    hub.fake.plug(
+        blank_usb_disk("sdb", "UI-OFF", SIZE),
+        healthy_smart("UI-OFF"),
+    );
+    let d = hub
+        .wait_device(|d| d["device"]["name"] == "sdb" && d["status"] == "new")
+        .await;
+    let id = d["disk_id"].as_str().unwrap().to_string();
+    hub.fake.unplug("sdb").unwrap();
+    for _ in 0..100 {
+        if hub
+            .get("/api/v1/devices")
+            .await
+            .as_array()
+            .unwrap()
+            .is_empty()
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let model = hub.get(&format!("/api/v1/disks/{id}")).await["disk"]["model"]
+        .as_str()
+        .unwrap_or("disk")
+        .to_string();
+    let name = format!("{model} UI-OFF");
+    hub.browse(
+        json!([
+            { "go": "disks/offline" },
+            { "wait_for": "USB disks not plugged in" },
+            { "expect": "new, never formatted" },
+            { "expect": "Online storage that is off or unreachable" },
+            { "check": true },
+            { "click": "Remove…" },
+            { "wait_for": format!("Type remove {name} to confirm") },
+            { "set": [format!("Type remove {name} to confirm"), format!("remove {name}")] },
+            { "click": "Remove" },
+            { "wait_for": format!("{name} removed") },
+            { "absent": "new, never formatted" },
+        ]),
+        1280,
+        async |_| {},
+    )
+    .await;
+    let list = hub.get("/api/v1/disks").await;
+    assert!(
+        !list
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["id"] == id.as_str()),
+        "{list}"
+    );
+    let _ = hub.stop.send(());
+}
