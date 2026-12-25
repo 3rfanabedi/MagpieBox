@@ -598,7 +598,7 @@ pub async fn search_local(
         }
     }
     Ok(SiteHits {
-        site: state.cfg.site.name.clone(),
+        site: state.site_name(),
         hits,
         more,
         error: None,

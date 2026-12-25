@@ -36,7 +36,7 @@ pub fn whoami(state: &AppState) -> WhoAmI {
     WhoAmI {
         product: "magpiebox".into(),
         site_id: state.site_id.clone(),
-        name: state.cfg.site.name.clone(),
+        name: state.site_name(),
         version: env!("CARGO_PKG_VERSION").into(),
     }
 }

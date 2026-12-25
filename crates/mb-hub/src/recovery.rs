@@ -247,7 +247,7 @@ pub async fn export(
     Ok(Kit {
         generated_at: crate::util::rfc3339(crate::util::now()),
         generated_by: user.username,
-        site_name: state.cfg.site.name.clone(),
+        site_name: state.site_name(),
         site_id: state.site_id.clone(),
         version: env!("CARGO_PKG_VERSION").into(),
         jobs,

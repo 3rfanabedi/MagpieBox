@@ -74,7 +74,7 @@ Useful options (`bash install.sh --help` lists them all):
 | Option | |
 |---|---|
 | `--version 0.9.0` | a specific release |
-| `--site-name "Head office"` | the site's name (default: the host name) |
+| `--site-name "Head office"` | the site's first name (default: the host name; asked again at setup, and changeable in Settings) |
 | `--minimal` | skip rclone and the NFS/SMB/FUSE tools |
 | `--keep-rpcbind` | leave `rpcbind` running. By default the installer turns it off, because it listens on port 111 on every interface. NFSv4 storage never needs it, and NFSv3 storage is mounted with `nolock` (restic locks with its own files). Only an NFSv3 share whose options ask for `lock` needs it |
 | `--db-clients` | add the PostgreSQL, MariaDB, SQLite and Redis clients, for database backups taken by the hub itself (agents bring their own) |
@@ -124,8 +124,10 @@ The setup token is on the console after an ISO install, at the end of
 `install.sh`'s output, and in `/var/lib/magpiebox/setup-token` (root only).
 Each part of the setup page has a *?* section that explains it.
 
-The setup asks for the first administrator and the **vault passphrase**
-(at least 12 characters). The vault keeps every repository password,
+The setup asks for the **site name** (what people call this hub, such as
+"Head office"; shown in notifications, on disk labels and to linked hubs;
+rename it any time in **Settings › About this hub**), the first
+administrator and the **vault passphrase** (at least 12 characters). The vault keeps every repository password,
 encrypted with it. Choose:
 
 - **Auto-unlock** (default): the hub unlocks the vault itself after a

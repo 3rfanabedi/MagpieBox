@@ -275,7 +275,7 @@ pub async fn take(state: &Arc<AppState>) -> HubResult<Snapshot> {
     };
     Ok(Snapshot {
         version: env!("CARGO_PKG_VERSION").to_string(),
-        site: state.cfg.site.name.clone(),
+        site: state.site_name(),
         uptime_seconds: state.started.elapsed().as_secs(),
         vault_unlocked,
         restic_available: engine.available,

@@ -323,7 +323,7 @@ fn record(tx: &mut Tx<'_>, j: &JobCopies) -> HubResult<()> {
 
 /// Assess every job and record changes.
 pub async fn check(state: &Arc<AppState>) -> HubResult<()> {
-    let (site, name) = (state.site_id.clone(), state.cfg.site.name.clone());
+    let (site, name) = (state.site_id.clone(), state.site_name());
     state
         .write(move |tx| {
             for j in gather(tx.conn, &site, &name, None)? {
@@ -423,7 +423,7 @@ pub async fn set_rule(
     check(state).await?;
     let (site, name, id) = (
         state.site_id.clone(),
-        state.cfg.site.name.clone(),
+        state.site_name(),
         source_id.to_string(),
     );
     state
@@ -479,7 +479,7 @@ pub async fn set_drill(
     state.scheduler.kick.notify_one();
     let (site, name, id) = (
         state.site_id.clone(),
-        state.cfg.site.name.clone(),
+        state.site_name(),
         source_id.to_string(),
     );
     state
@@ -573,6 +573,6 @@ pub async fn set_offsite(
 /// The 3-2-1 view.
 pub async fn list(state: &Arc<AppState>, caller: &Caller) -> HubResult<Vec<JobCopies>> {
     caller.require(Permission::Read)?;
-    let (site, name) = (state.site_id.clone(), state.cfg.site.name.clone());
+    let (site, name) = (state.site_id.clone(), state.site_name());
     state.db.call(move |c| gather(c, &site, &name, None)).await
 }

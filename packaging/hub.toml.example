@@ -26,7 +26,9 @@ trusted_proxies = []
 data_dir = "/var/lib/magpiebox"
 
 [site]
-# Shown in the UI and in every notification.
+# The site's first name, shown in the UI and in every notification. It is
+# asked again at setup and can be changed any time in Settings › About
+# this hub (or Sites › This hub); a name set there wins over this one.
 name = "default"
 # IANA time zone for schedules (e.g. "Europe/Berlin", "America/New_York").
 # Empty: the system time zone.

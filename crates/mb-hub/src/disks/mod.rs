@@ -1292,7 +1292,7 @@ async fn format_task(
         let catalog_export = serde_json::json!({
             "format": "magpiebox-catalog/1",
             "exported_at": util::now_str(),
-            "site": { "id": state.site_id, "name": state.cfg.site.name },
+            "site": { "id": state.site_id, "name": state.site_name() },
             "disk": payload,
             "repositories": [],
             "restore": "Repositories on this disk are plain restic repositories under magpiebox/repos/. \

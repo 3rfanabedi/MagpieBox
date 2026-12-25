@@ -49,6 +49,7 @@ pub fn build_with_backend(cfg: Config, kdf: KdfParams, backend: mb_disk::Backend
     util::create_private_dir(&data_dir)?;
     let db = Db::open(&data_dir.join("hub.db"))?;
 
+    let site_name = db.with_sync(|c| Ok(crate::site::load(c, &cfg.site.name)?))?;
     let site_id = db.with_sync(|c| {
         Ok(match db::get_setting(c, "site_id")? {
             Some(id) => id,
@@ -190,6 +191,7 @@ pub fn build_with_backend(cfg: Config, kdf: KdfParams, backend: mb_disk::Backend
         scheduler: Arc::default(),
         bus: EventBus::default(),
         site_id,
+        site_name: std::sync::RwLock::new(site_name),
         kdf,
         started: Instant::now(),
         ca_fingerprint,

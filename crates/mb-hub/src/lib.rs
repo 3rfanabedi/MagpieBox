@@ -28,6 +28,7 @@ pub mod scheduler;
 pub mod selfbackup;
 pub mod service;
 pub mod setup;
+pub mod site;
 pub mod sources;
 pub mod sshkey;
 pub mod state;

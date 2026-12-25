@@ -633,7 +633,7 @@ pub async fn create(
         } => {
             if secret.is_empty() {
                 let (private, public) =
-                    storage::generate_ssh_key(state, &format!("magpiebox@{}", state.cfg.site.name))
+                    storage::generate_ssh_key(state, &format!("magpiebox@{}", state.site_name()))
                         .await?;
                 secret = private.to_string();
                 *pk = public;

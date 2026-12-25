@@ -282,7 +282,7 @@ fn build_stage(
     let manifest = Manifest {
         format: FORMAT.into(),
         site_id: state.site_id.clone(),
-        site_name: state.cfg.site.name.clone(),
+        site_name: state.site_name(),
         version: env!("CARGO_PKG_VERSION").into(),
         schema_version: copy.query_row(
             "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",

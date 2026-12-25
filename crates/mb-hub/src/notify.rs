@@ -667,7 +667,7 @@ fn due_deliveries(c: &Connection, limit: u32) -> rusqlite::Result<Vec<Due>> {
 }
 
 async fn send_one(state: &Arc<AppState>, d: &Due) -> Result<(), SendError> {
-    let site_name = state.cfg.site.name.clone();
+    let site_name = state.site_name();
     let n = Notification {
         delivery_id: d.id.clone(),
         seq: d.event.seq,

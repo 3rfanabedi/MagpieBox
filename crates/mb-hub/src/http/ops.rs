@@ -21,7 +21,7 @@ fn esc(s: &str) -> String {
 /// Phase 8: copies, recovery, capacity, drills and disk ageing, for
 /// dashboards and alerting rules (`packaging/grafana/magpiebox.json`).
 async fn assurance_metrics(state: &Arc<AppState>, out: &mut String) {
-    let (site, name) = (state.site_id.clone(), state.cfg.site.name.clone());
+    let (site, name) = (state.site_id.clone(), state.site_name());
     let copies = state
         .db
         .call(move |c| crate::assurance::gather(c, &site, &name, None))

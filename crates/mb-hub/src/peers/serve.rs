@@ -195,7 +195,7 @@ async fn socket_for(state: &Arc<AppState>, p: &Peer, dest: &str) -> HubResult<Pa
             HubError::Conflict(_) if removable => HubError::Conflict(format!(
                 "{} is not plugged in at {}",
                 d.display(),
-                state.cfg.site.name
+                state.site_name()
             )),
             HubError::Conflict(m) => HubError::Conflict(format!("{}: {m}", d.display())),
             e => e,
@@ -210,7 +210,7 @@ async fn socket_for(state: &Arc<AppState>, p: &Peer, dest: &str) -> HubResult<Pa
         return Err(HubError::Conflict(format!(
             "{} is not plugged in at {} (or not ready for writing there)",
             d.display(),
-            state.cfg.site.name
+            state.site_name()
         )));
     }
     let opened = async {
@@ -337,7 +337,7 @@ pub async fn handle(
     {
         return Err(HubError::Conflict(format!(
             "{} accepts backups here only between {h} (its time)",
-            state.cfg.site.name
+            state.site_name()
         )));
     }
     let method = req.method().clone();
@@ -392,7 +392,7 @@ pub async fn handle(
                     "error": "quota",
                     "message": format!(
                         "the space {} lets this hub use there is full ({} of {})",
-                        state.cfg.site.name,
+                        state.site_name(),
                         crate::disks::label::human_size(used),
                         crate::disks::label::human_size(q)
                     ),

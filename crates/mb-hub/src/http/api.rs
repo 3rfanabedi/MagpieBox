@@ -68,7 +68,7 @@ pub async fn status(
     Ok(Json(StatusResponse {
         version: env!("CARGO_PKG_VERSION").into(),
         site_id: state.site_id.clone(),
-        site_name: state.cfg.site.name.clone(),
+        site_name: state.site_name(),
         vault: state.vault.state()?.as_str().into(),
         vault_mode: state.vault.mode()?.map(|m| m.as_str().to_string()),
         uptime_seconds: state.started.elapsed().as_secs(),
@@ -713,7 +713,7 @@ pub async fn totp_start(
     ApiAuth(p): ApiAuth,
 ) -> HubResult<Json<serde_json::Value>> {
     let (secret, sealed) = service::totp_begin(&state, &p.caller.user)?;
-    let account = format!("{}@{}", p.caller.user.username, state.cfg.site.name);
+    let account = format!("{}@{}", p.caller.user.username, state.site_name());
     let uri = totp::otpauth_uri("MagpieBox", &account, &secret);
     let qr = crate::disks::label::qr_svg(&uri)?;
     Ok(Json(serde_json::json!({
@@ -820,4 +820,19 @@ pub async fn revoke_token(
 ) -> HubResult<StatusCode> {
     service::revoke_api_token(&state, &p.caller, &id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct SiteNameReq {
+    pub name: String,
+}
+
+/// `PUT /api/v1/settings/site`: rename this site (admin; audited).
+pub async fn set_site_name(
+    State(state): State<Arc<AppState>>,
+    ApiAuth(p): ApiAuth,
+    Json(r): Json<SiteNameReq>,
+) -> HubResult<Json<serde_json::Value>> {
+    let name = crate::site::rename(&state, &p.caller, &r.name).await?;
+    Ok(Json(serde_json::json!({ "site_name": name })))
 }

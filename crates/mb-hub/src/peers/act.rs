@@ -292,7 +292,7 @@ pub async fn handle(
             status: "pending".into(),
             message: format!(
                 "waiting for an admin of {} to approve: {what}",
-                state.cfg.site.name
+                state.site_name()
             ),
             run: None,
             approval_id: Some(id),

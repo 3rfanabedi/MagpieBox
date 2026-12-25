@@ -66,7 +66,7 @@ pub(crate) fn page(
         user: p.map(|p| p.caller.user.username.clone()),
         is_admin: p.is_some_and(|p| p.caller.role == Role::Admin),
         csrf: p.map(|p| p.csrf().to_string()).unwrap_or_default(),
-        site: state.cfg.site.name.clone(),
+        site: state.site_name(),
         vault: state
             .vault
             .state()
@@ -191,6 +191,9 @@ pub struct SetupForm {
     passphrase: String,
     passphrase2: String,
     mode: String,
+    /// The site's name; empty or missing keeps the one hub.toml gives.
+    #[serde(default)]
+    site_name: String,
 }
 
 pub async fn setup_submit(
@@ -227,6 +230,7 @@ pub async fn setup_submit(
         password: f.password,
         vault_passphrase: f.passphrase,
         vault_mode: mode,
+        site_name: Some(f.site_name).filter(|n| !n.trim().is_empty()),
     };
     match service::setup(&state, input, &ip).await {
         Ok(cookie) => with_cookie(set_session_cookie(&state, &cookie), "/#notifications"),

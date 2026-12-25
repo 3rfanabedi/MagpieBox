@@ -1373,3 +1373,110 @@ async fn setup_token_guesses_are_limited_and_audited_once() {
     assert_eq!(rows, 1);
     hub.stop().await;
 }
+
+/// The site is named at setup and can be renamed by an admin only; the
+/// name survives a restart and wins over hub.toml's.
+#[tokio::test]
+async fn the_site_is_named_at_setup_and_renamed_in_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = TestHub::start(dir.path(), TlsMode::Off).await;
+    let c = browser();
+    let r = c
+        .post(hub.url("/setup"))
+        .form(&[
+            ("token", hub.setup_token().as_str()),
+            ("username", "admin"),
+            ("password", PASSWORD),
+            ("password2", PASSWORD),
+            ("passphrase", PASSPHRASE),
+            ("passphrase2", PASSPHRASE),
+            ("mode", "auto_unlock"),
+            ("site_name", "  Head   office "),
+        ])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::SEE_OTHER);
+    let admin = hub.token("admin", PASSWORD).await;
+    let a = api();
+    let name = |t: String| {
+        let (a, u) = (a.clone(), hub.url("/api/v1/status"));
+        async move {
+            a.get(u)
+                .bearer_auth(t)
+                .send()
+                .await
+                .unwrap()
+                .json::<Value>()
+                .await
+                .unwrap()["site_name"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        }
+    };
+    assert_eq!(name(admin.clone()).await, "Head office");
+
+    let r = a
+        .post(hub.url("/api/v1/users"))
+        .bearer_auth(&admin)
+        .json(&json!({ "username": "watcher", "password": "viewer password 1", "role": "viewer" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let viewer = hub.token("watcher", "viewer password 1").await;
+    let rename = |t: &str, n: &str| {
+        a.put(hub.url("/api/v1/settings/site"))
+            .bearer_auth(t)
+            .json(&json!({ "name": n }))
+            .send()
+    };
+    assert_eq!(
+        rename(&viewer, "Mine").await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        rename(&admin, "   ").await.unwrap().status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        rename(&admin, &"x".repeat(65)).await.unwrap().status(),
+        StatusCode::BAD_REQUEST
+    );
+    let r = rename(&admin, "Branch two").await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.json::<Value>().await.unwrap()["site_name"], "Branch two");
+    assert_eq!(name(admin.clone()).await, "Branch two");
+
+    let audit: Vec<Value> = a
+        .get(hub.url("/api/v1/audit?limit=100"))
+        .bearer_auth(&admin)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let renames: Vec<&Value> = audit
+        .iter()
+        .filter(|e| e["action"] == "site.renamed")
+        .collect();
+    assert_eq!(renames.len(), 2, "{audit:?}");
+
+    // hub.toml still says "test": the stored name wins after a restart.
+    hub.stop().await;
+    let hub = TestHub::start(dir.path(), TlsMode::Off).await;
+    let admin = hub.token("admin", PASSWORD).await;
+    let st: Value = api()
+        .get(hub.url("/api/v1/status"))
+        .bearer_auth(&admin)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(st["site_name"], "Branch two");
+    hub.stop().await;
+}

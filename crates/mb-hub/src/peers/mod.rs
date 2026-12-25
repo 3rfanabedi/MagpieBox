@@ -490,7 +490,7 @@ pub async fn start(
     let nonce = util::random_token::<16>();
     let hello = Hello {
         site_id: state.site_id.clone(),
-        name: state.cfg.site.name.clone(),
+        name: state.site_name(),
         url: our,
         kind: input.kind,
         nonce: nonce.clone(),
@@ -620,13 +620,13 @@ pub async fn hello(state: &Arc<AppState>, h: Hello, ip: &str) -> HubResult<Hello
     link_fits(
         h.protocol,
         h.min_protocol,
-        &format!("this hub ({})", state.cfg.site.name),
+        &format!("this hub ({})", state.site_name()),
         env!("CARGO_PKG_VERSION"),
     )
     .map_err(|_| {
         HubError::Conflict(format!(
             "these hubs cannot be linked: {} runs MagpieBox {} and yours runs {}; upgrade the older one",
-            state.cfg.site.name,
+            state.site_name(),
             env!("CARGO_PKG_VERSION"),
             h.version
         ))
@@ -642,7 +642,7 @@ pub async fn hello(state: &Arc<AppState>, h: Hello, ip: &str) -> HubResult<Hello
     );
     let reply = HelloReply {
         site_id: state.site_id.clone(),
-        name: state.cfg.site.name.clone(),
+        name: state.site_name(),
         nonce: nonce.clone(),
         time: util::now_str(),
         version: env!("CARGO_PKG_VERSION").into(),
@@ -1243,7 +1243,7 @@ pub async fn inventory_for(state: &Arc<AppState>, p: &Peer) -> HubResult<Invento
             };
             Ok(Inventory {
                 site_id: st.site_id.clone(),
-                name: st.cfg.site.name.clone(),
+                name: st.site_name(),
                 version: env!("CARGO_PKG_VERSION").into(),
                 protocol: LINK_PROTOCOL,
                 min_protocol: MIN_LINK_PROTOCOL,
@@ -1377,6 +1377,11 @@ async fn sync_one(state: &Arc<AppState>, p: &Peer) -> Result<(), CallError> {
         state.site_id.clone(),
         blob.inventory.clone().unwrap_or_default(),
     );
+    // The other site was renamed: show its new name (bounded like a name
+    // typed here, see crate::site).
+    let renamed = crate::site::clean(&inv_c.name)
+        .ok()
+        .filter(|n| *n != p.name);
     let saved = state
         .write(move |tx| {
             tx.conn.execute(
@@ -1384,6 +1389,12 @@ async fn sync_one(state: &Arc<AppState>, p: &Peer) -> Result<(), CallError> {
                  last_event_seq = ?4 WHERE id = ?1 AND state = 'active'",
                 params![pid, json, util::now_str(), last],
             )?;
+            if let Some(n) = &renamed {
+                tx.conn.execute(
+                    "UPDATE peers SET name = ?2 WHERE id = ?1 AND state = 'active'",
+                    params![pid, n],
+                )?;
+            }
             remote::mirror(tx.conn, &site, &pc, &inv_c)?;
             if let Some(why) = &was_paused {
                 tx.emit(

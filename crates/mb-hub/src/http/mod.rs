@@ -65,6 +65,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/recovery-kit", post(api::recovery_kit))
         .route("/assurance/copies", get(assurance::api_copies))
         .route("/reports", get(assurance::api_reports))
+        .route("/settings/site", put(api::set_site_name))
         .route(
             "/settings/heartbeat",
             get(assurance::api_heartbeat).put(assurance::api_set_heartbeat),

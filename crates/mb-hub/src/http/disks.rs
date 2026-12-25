@@ -268,7 +268,7 @@ pub async fn label_svg(
         .call(move |c| Ok(catalog::get(c, &id)?))
         .await?
         .ok_or(HubError::NotFound)?;
-    let svg = label::svg(&d, &state.cfg.site.name, sz)?;
+    let svg = label::svg(&d, &state.site_name(), sz)?;
     Ok(([(header::CONTENT_TYPE, "image/svg+xml")], svg).into_response())
 }
 
@@ -317,7 +317,7 @@ pub async fn page_label(
         Ok(None) => return err_to("/disks", &HubError::NotFound),
         Err(e) => return e.into_response(),
     };
-    match label::svg(&d, &state.cfg.site.name, sz) {
+    match label::svg(&d, &state.site_name(), sz) {
         Ok(svg) => Html(label::page(&format!("Label {}", d.display()), &[svg], sz)).into_response(),
         Err(e) => HubError::Internal(e).into_response(),
     }
@@ -337,7 +337,7 @@ pub async fn page_labels(
         Ok(d) => d,
         Err(e) => return e.into_response(),
     };
-    let site = state.cfg.site.name.clone();
+    let site = state.site_name();
     let labels: Result<Vec<String>, _> = disks
         .iter()
         .filter(|d| d.seq_number.is_some() && d.retired_at.is_none())

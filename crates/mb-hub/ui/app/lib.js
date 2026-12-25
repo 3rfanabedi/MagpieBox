@@ -234,7 +234,7 @@
     var id = R.useMemo(function () { return 'f' + (++uid); }, []);
     var o = useOpen(), open = o[0], toggle = o[1];
     var ctl;
-    var common = Object.assign({ id: id, className: 'mb-input' + (p.multiline ? ' app-textarea' : ''), autoComplete: p.autoComplete || 'off', spellCheck: false, placeholder: p.placeholder, required: p.required, disabled: p.disabled }, p.bind);
+    var common = Object.assign({ id: id, className: 'mb-input' + (p.multiline ? ' app-textarea' : ''), autoComplete: p.autoComplete || 'off', spellCheck: false, placeholder: p.placeholder, required: p.required, disabled: p.disabled, maxLength: p.maxLength, autoFocus: p.autoFocus }, p.bind);
     if (p.options) ctl = h('select', common, p.options.map(function (o) { return h('option', { key: o[0], value: o[0] }, o[1]); }));
     else if (p.multiline) ctl = h('textarea', Object.assign({ rows: p.rows || 4 }, common));
     else ctl = h('input', Object.assign({ type: p.type || 'text', inputMode: p.inputMode }, common));

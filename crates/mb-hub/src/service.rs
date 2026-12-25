@@ -423,12 +423,19 @@ pub struct SetupInput {
     pub password: String,
     pub vault_passphrase: String,
     pub vault_mode: VaultMode,
+    /// What to call the site; `None` keeps the current name.
+    pub site_name: Option<String>,
 }
 
 /// First-run setup: creates the admin and initialises the vault.
 pub async fn setup(state: &Arc<AppState>, input: SetupInput, ip: &str) -> HubResult<String> {
     users::validate_username(&input.username)?;
     users::validate_password(&input.password)?;
+    let site_name = input
+        .site_name
+        .as_deref()
+        .map(crate::site::clean)
+        .transpose()?;
     if input.vault_passphrase == input.password {
         return Err(HubError::BadRequest(
             "use a different vault passphrase than the admin password".into(),
@@ -518,6 +525,15 @@ pub async fn setup(state: &Arc<AppState>, input: SetupInput, ip: &str) -> HubRes
         })
         .await?;
     let _ = std::fs::remove_file(state.cfg.storage.data_dir.join(setup::TOKEN_FILE));
+    if let Some(name) = site_name {
+        let old = state.site_name();
+        if name != old {
+            let actor = Actor::User {
+                username: input.username.clone(),
+            };
+            crate::site::set(state, &actor, Some(ip), &old, &name).await?;
+        }
+    }
     Ok(cookie)
 }
 

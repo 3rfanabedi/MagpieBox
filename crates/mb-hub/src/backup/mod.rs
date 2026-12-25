@@ -917,7 +917,7 @@ pub(crate) fn hub_hostname(state: &AppState) -> String {
         .ok()
         .map(|h| h.trim().to_string())
         .filter(|h| !h.is_empty())
-        .unwrap_or_else(|| state.cfg.site.name.clone())
+        .unwrap_or_else(|| state.site_name())
 }
 
 // ------------------------------------------------------------- backup

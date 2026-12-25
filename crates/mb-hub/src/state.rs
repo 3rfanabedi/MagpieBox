@@ -26,6 +26,8 @@ pub struct AppState {
     pub scheduler: Arc<crate::scheduler::Scheduler>,
     pub bus: EventBus,
     pub site_id: String,
+    /// The site's name ([`crate::site`]); read it with [`AppState::site_name`].
+    pub site_name: std::sync::RwLock<String>,
     pub kdf: KdfParams,
     pub login_limiter: RateLimiter,
     /// Failed sign-ins per user name, from any address (a higher limit).
@@ -100,6 +102,14 @@ impl Tx<'_> {
 }
 
 impl AppState {
+    /// What this site is called now (hub.toml's name until an admin renames it).
+    pub fn site_name(&self) -> String {
+        self.site_name
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
     /// Run `f` in one SQLite transaction. Events it emits are published on
     /// the bus only after the transaction commits.
     ///

@@ -421,7 +421,7 @@
   window.MBPages.settings = function Settings(p) {
     var core = p.core, admin = role() === 'admin', Forms = window.MBForms;
     var st = core.data && core.data['/status'], eng = core.data && core.data['/backup/status'];
-    var k = R.useState(0), bump = k[1];
+    var k = R.useState(0), bump = k[1], dlg = A.useDialog();
     var me = A.me() || {}, tfa = !!(me.user && me.user.totp_enabled);
     var sections = [
       { id: 'account', label: 'My account', icon: 'user', count: tfa ? null : '!', tone: 'warning', countLabel: 'two-factor sign-in is off' },
@@ -438,7 +438,9 @@
       : tab === 'recovery' ? [h(MB.BentoCard, { key: 'r', span: 12, icon: 'archive', title: 'Recovery Kit', meta: 'restore without this hub' }, h(RecoveryKit)),
           h(MB.BentoCard, { key: 'b', span: 12, icon: 'server', title: 'Hub backup', meta: 'this hub’s own catalog and vault' }, h(HubBackup))]
       : tab === 'updates' ? [h(MB.BentoCard, { key: 'up', span: 12, icon: 'refresh', title: 'Updates', meta: 'new MagpieBox releases' }, h(Updates, { core: core }))]
-      : tab === 'about' ? [h(MB.BentoCard, { key: 'a', span: 12, icon: 'server', title: 'About this hub' },
+      : tab === 'about' ? [h(MB.BentoCard, { key: 'a', span: 12, icon: 'server', title: 'About this hub',
+          actions: admin && st ? h(MB.Button, { size: 'sm', icon: 'settings', onClick: function () { dlg.show('rename'); } }, 'Rename site…') : null },
+          dlg.open === 'rename' && window.MBSiteNameDialog ? h(window.MBSiteNameDialog, { name: st.site_name, onClose: dlg.close, onDone: function () { dlg.close(); core.reload(); } }) : null,
           st ? h(A.Kv, { items: { MagpieBox: st.version, restic: eng && eng.restic_version, Site: st.site_name, 'Site id': st.site_id, Uptime: A.span(st.uptime_seconds * 1000), 'Last event': '#' + st.last_event_seq } }) : null,
           h('p', { className: 'mb-t3', style: { marginTop: 12 } }, 'Metrics for Prometheus at ', h('code', null, '/metrics'), '; health at ', h('code', null, '/healthz'), '. USB allow-rules: ', h('a', { href: '#disks/devices' }, 'Disks › Devices & allow-rules'), '.'))]
       : [h(MB.BentoCard, { key: 'm', span: 12, icon: 'user', title: 'My account' }, h(Forms.Account, { reload: function () { bump(function (n) { return n + 1; }); core.reload(); } }))];

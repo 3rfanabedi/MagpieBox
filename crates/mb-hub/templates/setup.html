@@ -19,6 +19,8 @@ It takes about a minute. Afterwards the token stops working and this page sends 
 • <b>On the hub, as root:</b> <code>cat {{ token_path }}</code>
 • The hub's log says which file holds it: <code>journalctl -u mb-hub | grep -i token</code>
 Copy it exactly; spaces at the ends are ignored. It works only until the setup is finished.</div></details></div>
+  <div class="mb-eyebrow">Site</div>
+    <div class="mb-field"><label for="sn">Site name</label><input id="sn" class="mb-input" name="site_name" required maxlength="64" value="{{ page.site }}" autocomplete="organization"><span class="mb-hint">What people call this hub, for example "Head office" or "Home". It is shown in notifications, on disk labels and to linked hubs. You can change it later in Settings.</span></div>
   <div class="mb-eyebrow">Administrator</div>
   <details class="app-help-block app-setup-help"><summary class="app-help-link">What is this account?</summary><div class="app-help" role="note">The first administrator. You sign in with this username and password; it can do everything, including adding more users later (Settings › Users) with the viewer, operator or admin role.
 Choose a password of at least 12 characters that you do not use elsewhere. After the setup, turn on two-factor sign-in under Settings › My account.</div></details>

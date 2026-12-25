@@ -8,6 +8,21 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases before
 
 ## Unreleased
 
+- Releases come from GitHub only. The hub's update check, `mbctl upgrade`
+  and `install.sh` read this repository's GitHub releases and download
+  nowhere else; every file is still checked against the release
+  signature. The private release server options (`[updates] url`,
+  `mbctl upgrade --releases-url`, `install.sh --release-server`) are gone;
+  `[updates] check = false` turns the check off (an old `url = ""` still
+  does). Release tags now build and publish on GitHub Actions, after the
+  maintainer approves.
+- The site can be named at setup and renamed any time (Settings › About
+  this hub, or Sites › This hub; admins only, audited). Linked hubs show
+  the new name after their next sync. The name in `hub.toml` is only the
+  starting value.
+- Formatting a new disk accepts the size as the dialog shows it ("5.00
+  TB", also "5.0 TB" or the byte count); before, "5.0 TB" was shown but
+  only "5.00 TB" was accepted.
 - API tokens now start with `mbt_` and setup tokens with `mbs_`. Tokens
   created earlier keep working.
 - The hub database (`hub.db`) is created with mode 0600 whatever the

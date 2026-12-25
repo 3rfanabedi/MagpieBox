@@ -110,6 +110,17 @@
       h(A.Field, { label: 'This hub’s address, as the other one reaches it', bind: f.bind('our_url'), help: 'The other hub calls this one back with it. Set [peers] public_url in the configuration to fill it in for you.' }));
   }
 
+  // Renaming this site (admin): shown in the UI, notifications, disk
+  // labels, the Recovery Kit and to linked hubs at their next sync.
+  function SiteNameDialog(p) {
+    var f = A.useForm({ name: p.name }), v = f.v;
+    return h(A.FormDialog, { title: 'Rename this site', icon: 'server', width: 520, onClose: p.onClose, submitLabel: 'Rename',
+      description: 'What people call this hub. It is shown here, in every notification, on disk labels printed from now on, in the Recovery Kit and to linked hubs (at their next sync). Backups, links and certificates are not affected.',
+      onSubmit: function () { return A.api('/settings/site', { method: 'PUT', body: { name: v.name } }); }, onDone: p.onDone },
+      h(A.Field, { label: 'Site name', bind: f.bind('name'), maxLength: 64, autoFocus: true, help: 'For example “Head office” or “Home”. 1 to 64 characters.' }));
+  }
+  window.MBSiteNameDialog = SiteNameDialog;
+
   window.MBPages.sites = function Sites(p) {
     var core = p.core, load = A.useLoad(['/peers']), dlg = A.useDialog(), act = A.useAction();
     var tab = ['links', 'approvals', 'hub'].indexOf(p.route.id) >= 0 ? p.route.id : 'links';
@@ -166,8 +177,10 @@
               x.state === 'active' ? h(MB.Button, { size: 'sm', variant: 'ghost', icon: 'settings', onClick: function () { dlg.show({ settings: x }); } }, 'Settings') : null,
               h(MB.Button, { size: 'sm', variant: 'ghost', icon: 'trash', onClick: function () { dlg.show({ remove: x }); } }, 'Remove…')) : null));
         }) }) : null) : null,
-      tab === 'hub' ? h(MB.BentoCard, { span: 12, icon: 'server', title: 'This hub', meta: st.site_name },
+      tab === 'hub' ? h(MB.BentoCard, { span: 12, icon: 'server', title: 'This hub', meta: st.site_name,
+        actions: admin ? h(MB.Button, { size: 'sm', icon: 'settings', onClick: function () { dlg.show({ rename: true }); } }, 'Rename…') : null },
         h(A.Kv, { items: { 'Site name': st.site_name, 'Site id': st.site_id, Version: st.version, Uptime: A.span(st.uptime_seconds * 1000) } })) : null,
+      o.rename ? h(SiteNameDialog, { name: st.site_name, onClose: dlg.close, onDone: function () { dlg.close(); core.reload(); } }) : null,
       o.pair ? h(PairDialog, { onClose: dlg.close, onDone: done }) : null,
       o.confirm ? h(LinkSettings, { peer: o.confirm, dests: dests, confirming: true, onClose: dlg.close, onDone: done }) : null,
       o.settings ? h(LinkSettings, { peer: o.settings, dests: dests, onClose: dlg.close, onDone: done }) : null,
