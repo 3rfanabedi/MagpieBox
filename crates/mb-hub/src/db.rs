@@ -169,6 +169,13 @@ pub struct Db {
 impl Db {
     pub fn open(path: &Path) -> Result<Db> {
         let conn = Connection::open(path).with_context(|| format!("open {}", path.display()))?;
+        // 0600 whatever the umask (a hub started by hand as root has 0002);
+        // SQLite gives the -wal and -shm files the database file's mode.
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+                .with_context(|| format!("chmod {}", path.display()))?;
+        }
         // SQLite's temporary files (large sorts, dropping big tables) next
         // to the database: under the service unit (ProtectSystem=strict)
         // /tmp and /var/tmp are read-only for the hub, and SQLite would
@@ -485,5 +492,29 @@ mod tests {
             Ok(())
         })
         .unwrap();
+    }
+
+    /// F-003: the catalog and its WAL are 0600 even if the file existed
+    /// with a wider mode (a hub once started by hand with umask 0002).
+    #[test]
+    fn the_catalog_is_private_whatever_the_umask() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("hub.db");
+        std::fs::write(&path, b"").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o664)).unwrap();
+        let db = Db::open(&path).unwrap();
+        db.with_sync(|c| {
+            set_setting(c, "k", "1")?;
+            Ok(())
+        })
+        .unwrap();
+        for f in ["hub.db", "hub.db-wal", "hub.db-shm"] {
+            let m = std::fs::metadata(dir.path().join(f))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(m & 0o777, 0o600, "{f}");
+        }
     }
 }
