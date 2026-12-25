@@ -3411,7 +3411,7 @@ pub async fn dismiss_job(
                     serde_json::json!({ "state": j.state.as_str(), "note": note }),
                 )?;
             }
-            Ok(store::job(tx.conn, &id)?.ok_or(HubError::NotFound)?)
+            store::job(tx.conn, &id)?.ok_or(HubError::NotFound)
         })
         .await
 }

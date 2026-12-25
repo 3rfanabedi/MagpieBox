@@ -328,6 +328,7 @@ mod tests {
             class: "removable".into(),
             kind: "usb_disk".into(),
             smart_accepted: None,
+            removed_at: None,
             location: None,
             enabled: true,
             settings: None,

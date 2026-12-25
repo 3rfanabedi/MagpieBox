@@ -451,7 +451,7 @@ async fn foreign_disk_needs_erase_and_system_disks_are_never_eligible() {
         "foreign data is never mounted"
     );
     let disk_id = dev["disk_id"].as_str().unwrap();
-    hub.quick_scan(&disk_id).await;
+    hub.quick_scan(disk_id).await;
     let url = format!("/api/v1/disks/{disk_id}/approve-format");
     let (s, body) = hub.post(&url, approve("WD-FOREIGN1", "4.00 TB", "")).await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{body}");
