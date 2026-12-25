@@ -170,6 +170,23 @@ impl Hub {
         let s = r.status();
         (s, r.json().await.unwrap_or(Value::Null))
     }
+    /// The quick scan a new disk needs before it can be formatted.
+    async fn quick_scan(&self, disk: &str) {
+        let (s, v) = self
+            .post(
+                &format!("/api/v1/disks/{disk}/checks"),
+                json!({ "tool": "quick_scan" }),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "quick scan: {v}");
+        for _ in 0..600 {
+            if self.get(&format!("/api/v1/disks/{disk}/checks")).await["running"].is_null() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("the quick scan of {disk} never ended");
+    }
     async fn post(&self, path: &str, body: Value) -> (StatusCode, Value) {
         self.send(&self.token, reqwest::Method::POST, path, body)
             .await
@@ -284,6 +301,7 @@ async fn register(hub: &Hub, dev: &str, serial: &str) -> String {
         .wait_device(|d| d["device"]["name"] == dev && d["status"] == "new")
         .await;
     let id = d["disk_id"].as_str().unwrap().to_string();
+    hub.quick_scan(&id).await;
     let (s, b) = hub
         .post(
             &format!("/api/v1/disks/{id}/approve-format"),

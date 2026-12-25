@@ -90,7 +90,7 @@ readable with the Kit's repository passwords and plain restic.
 2. Listed as *not allowed*: add an allow-rule (port, enclosure model, or any
    USB).
 3. Listed as *foreign* (has data): MagpieBox does not touch it until you
-   *Approve and format…*.
+   run its quick scan (reads only) and *Approve and format…*.
 4. A registered disk shows *hardware changed*: see the runbook for
    `disk.hardware_changed`.
 

@@ -73,6 +73,23 @@ impl Hub {
     async fn get(&self, path: &str) -> Value {
         self.send(reqwest::Method::GET, path, Value::Null).await.1
     }
+    /// The quick scan a new disk needs before it can be formatted.
+    async fn quick_scan(&self, disk: &str) {
+        let (s, v) = self
+            .post(
+                &format!("/api/v1/disks/{disk}/checks"),
+                json!({ "tool": "quick_scan" }),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "quick scan: {v}");
+        for _ in 0..600 {
+            if self.get(&format!("/api/v1/disks/{disk}/checks")).await["running"].is_null() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("the quick scan of {disk} never ended");
+    }
     async fn post(&self, path: &str, body: Value) -> (StatusCode, Value) {
         self.send(reqwest::Method::POST, path, body).await
     }
@@ -1178,6 +1195,7 @@ async fn a_usb_disk_at_the_other_site_is_requested() {
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    b.quick_scan(&disk).await;
     let (s, e) = b
         .post(
             &format!("/api/v1/disks/{disk}/approve-format"),

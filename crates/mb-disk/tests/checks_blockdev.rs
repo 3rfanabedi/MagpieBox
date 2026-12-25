@@ -56,6 +56,18 @@ fn scan_erase_and_filesystem_check_on_a_block_device() {
         "a scan writes nothing"
     );
 
+    // The quick scan: a sample (all of a small device), nothing changed.
+    r.start(&dev, size, 512, Check::QuickScan, &tools).unwrap();
+    let s = wait(&r, &dev);
+    assert_eq!(s.state, CheckState::Passed, "{s:?}");
+    assert_eq!(s.bytes_done, s.total_bytes);
+    assert!(s.total_bytes > 0 && s.total_bytes <= size);
+    let head = std::fs::read(&dev).unwrap();
+    assert!(
+        head[..1024 * 1024].iter().all(|b| *b == 0xAB),
+        "a quick scan writes nothing"
+    );
+
     // The erase test: two passes, every byte zero afterwards.
     r.start(&dev, size, 512, Check::EraseTest, &tools).unwrap();
     let s = wait(&r, &dev);

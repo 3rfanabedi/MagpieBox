@@ -199,10 +199,7 @@ fn mounted_sources() -> Vec<String> {
 /// disk must not be mounted or formatted meanwhile.
 fn exclusive_check(st: &State, disk: &str) -> Result<(), DiskError> {
     match st.ops.check_status(disk) {
-        Some(s)
-            if s.state == crate::checks::CheckState::Running
-                && s.check != crate::checks::Check::SurfaceScan =>
-        {
+        Some(s) if s.state == crate::checks::CheckState::Running && !s.check.read_only() => {
             Err(bad(format!("a {} is running on {disk}", s.check.name())))
         }
         _ => Ok(()),
@@ -336,12 +333,12 @@ async fn handle(st: &State, req: Request) -> Result<Option<serde_json::Value>, D
         Request::CheckStart { disk, check } => {
             // A surface scan only reads: fine while MagpieBox has the disk
             // mounted. The other checks need it unmounted (below).
-            let d = if check == crate::checks::Check::SurfaceScan {
+            let d = if check.read_only() {
                 own_mounts_ok(st, |d| d.devnode == disk)?
             } else {
                 eligible_disk(st, |d| d.devnode == disk)?
             };
-            if check != crate::checks::Check::SurfaceScan {
+            if !check.read_only() {
                 let mounted = mounted_sources();
                 if let Some(p) = d.partitions.iter().find(|p| mounted.contains(&p.devnode)) {
                     return Err(bad(format!("{} is mounted: unmount it first", p.devnode)));

@@ -28,6 +28,12 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases before
   the old storage stay there (still restorable), and on new storage the
   job starts over with a full first backup. Saving asks for a
   confirmation.
+- New and foreign disks are checked before they are formatted: a quick
+  scan reads a sample of the disk (both ends and 256 pieces in between)
+  and its SMART health in a minute or two, writing nothing. The hub
+  formats only a disk whose scan passed within the last day and that
+  SMART does not call failing. Registered disks can run the quick scan
+  from Tools too.
 - Formatting a new disk accepts the size as the dialog shows it ("5.00
   TB", also "5.0 TB" or the byte count); before, "5.0 TB" was shown but
   only "5.00 TB" was accepted.

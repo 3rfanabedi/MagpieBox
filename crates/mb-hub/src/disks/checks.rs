@@ -57,6 +57,9 @@ pub enum Start {
         long: bool,
     },
     SurfaceScan,
+    /// A read-only sample in a minute or two; also on new and foreign
+    /// disks, before they are formatted (owner 2026-12-25).
+    QuickScan,
     /// `repair` needs `confirm: "repair"`.
     FilesystemCheck {
         #[serde(default)]
@@ -143,6 +146,71 @@ pub(crate) async fn running_on(state: &Arc<AppState>, disk_id: &str) -> Option<&
         .await
         .get(disk_id)
         .map(|r| r.check.name())
+}
+
+/// How long a passed quick scan lets a new disk be formatted.
+pub const SCAN_VALID: Duration = Duration::from_secs(24 * 3600);
+
+/// The newest finished read scan (quick or surface) of a disk: when, and
+/// how it ended (`passed`, `found_problems`, `failed`, `stopped`).
+pub(crate) fn last_read_scan(
+    c: &rusqlite::Connection,
+    disk_id: &str,
+) -> rusqlite::Result<Option<(String, String, Option<String>)>> {
+    Ok(catalog::history(c, disk_id, 500)?
+        .into_iter()
+        .find(|e| {
+            e.kind == "check_finished"
+                && matches!(
+                    e.json["check"]["kind"].as_str(),
+                    Some("quick_scan" | "surface_scan")
+                )
+        })
+        .map(|e| {
+            (
+                e.at,
+                e.json["state"].as_str().unwrap_or("").to_string(),
+                e.json["summary"].as_str().map(str::to_string),
+            )
+        }))
+}
+
+/// Whether a new or foreign disk may be formatted now: a quick (or full
+/// surface) scan passed within [`SCAN_VALID`] and SMART does not say the
+/// drive is failing (owner 2026-12-25). `Err` says what to do.
+pub(crate) fn may_format(
+    c: &rusqlite::Connection,
+    disk_id: &str,
+    health: &str,
+    name: &str,
+) -> HubResult<()> {
+    if health == "failing" {
+        return Err(HubError::Conflict(format!(
+            "SMART says {name} is failing: do not use it for backups"
+        )));
+    }
+    match last_read_scan(c, disk_id)? {
+        None => Err(HubError::Conflict(format!(
+            "check {name} first: run the quick scan (a minute or two, it only reads) before formatting"
+        ))),
+        Some((_, st, why)) if st != "passed" => Err(HubError::Conflict(format!(
+            "the last scan of {name} did not pass ({}): {}",
+            st.replace('_', " "),
+            why.unwrap_or_else(|| "run it again, or use another disk".into())
+        ))),
+        Some((at, _, _)) => {
+            let fresh = util::parse_rfc3339(&at).is_some_and(|t| {
+                util::now() - t < time::Duration::seconds(SCAN_VALID.as_secs() as i64)
+            });
+            if fresh {
+                Ok(())
+            } else {
+                Err(HubError::Conflict(format!(
+                    "the last quick scan of {name} is more than a day old: run it again before formatting"
+                )))
+            }
+        }
+    }
 }
 
 /// The newest backup of a job that is only on this disk: its name. Copies
@@ -249,7 +317,8 @@ pub async fn start(
         .call(move |c| Ok(catalog::get(c, &id)?))
         .await?
         .ok_or(HubError::NotFound)?;
-    if disk.is_online() || disk.seq_number.is_none() {
+    let quick = matches!(req, Start::QuickScan);
+    if disk.is_online() || (disk.seq_number.is_none() && !quick) {
         return Err(HubError::BadRequest(
             "disk tools are for registered USB disks".into(),
         ));
@@ -259,12 +328,17 @@ pub async fn start(
         state.disks.find_by_disk(disk_id).await.ok_or_else(|| {
             HubError::Conflict(format!("{name} is not plugged in: plug it in first"))
         })?;
-    if !matches!(
+    let new_disk = matches!(
+        a.status,
+        AttachStatus::New { .. } | AttachStatus::Foreign { .. }
+    );
+    if !(matches!(
         a.status,
         AttachStatus::Ready { .. }
             | AttachStatus::HardwareChanged { .. }
             | AttachStatus::Quarantined { .. }
-    ) {
+    ) || (quick && new_disk))
+    {
         return Err(HubError::Conflict(format!(
             "{name} is not ready for a check (status {})",
             a.status.name()
@@ -320,6 +394,7 @@ pub async fn start(
             return view(state, disk_id, true).await;
         }
         Start::SurfaceScan => Check::SurfaceScan,
+        Start::QuickScan => Check::QuickScan,
         Start::FilesystemCheck { repair, confirm } => {
             if *repair && confirm.as_deref().map(str::trim) != Some("repair") {
                 return Err(HubError::BadRequest(
@@ -372,7 +447,7 @@ pub async fn start(
 
     // The filesystem check and the erase test need the disk unmounted.
     let _guard = state.disks.op.lock().await;
-    let unmount = !matches!(check, Check::SurfaceScan);
+    let unmount = !check.read_only();
     if unmount && let Some(dir) = &a.mount_dir {
         state
             .disks
@@ -617,7 +692,7 @@ async fn finish(state: &Arc<AppState>, disk_id: &str, status: CheckStatus) {
     match run.check {
         // The disk stayed mounted: a fresh SMART reading (a scan that hit
         // bad sectors makes the drive count them).
-        Check::SurfaceScan => super::refresh_smart(state, disk_id).await,
+        Check::SurfaceScan | Check::QuickScan => super::refresh_smart(state, disk_id).await,
         // Unmounted: identify and mount it again, as if plugged in.
         _ => {
             if let Some(a) = state.disks.find_by_disk(disk_id).await {
@@ -644,6 +719,16 @@ fn summary(check: &Check, s: &CheckStatus) -> String {
     let sectors = |n: u64| format!("{n} sector{}", if n == 1 { "" } else { "s" });
     match (check, s.state) {
         (Check::SurfaceScan, CheckState::Passed) => "Every sector could be read.".into(),
+        (Check::QuickScan, CheckState::Passed) => format!(
+            "The sample ({}) could be read without errors. The disk can be formatted.",
+            super::label::human_size(s.total_bytes)
+        ),
+        (Check::QuickScan, CheckState::FoundProblems) => format!(
+            "{} Do not use this disk for backups; the full surface scan shows how much of it is affected.",
+            s.message
+                .as_deref()
+                .unwrap_or("The sample could not be read without errors.")
+        ),
         (Check::SurfaceScan, CheckState::FoundProblems) => format!(
             "{} could not be read. Check the backups on the disk; the erase test makes the drive rewrite or \
              replace them (after its backups have a copy elsewhere). If the number grows, retire the disk.",

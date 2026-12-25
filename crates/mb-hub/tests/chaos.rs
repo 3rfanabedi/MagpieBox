@@ -92,6 +92,23 @@ impl Api {
     async fn get(&self, path: &str) -> Value {
         self.send(reqwest::Method::GET, path, Value::Null).await.1
     }
+    /// The quick scan a new disk needs before it can be formatted.
+    async fn quick_scan(&self, disk: &str) {
+        let (s, v) = self
+            .post(
+                &format!("/api/v1/disks/{disk}/checks"),
+                json!({ "tool": "quick_scan" }),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "quick scan: {v}");
+        for _ in 0..600 {
+            if self.get(&format!("/api/v1/disks/{disk}/checks")).await["running"].is_null() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("the quick scan of {disk} never ended");
+    }
     async fn post(&self, path: &str, body: Value) -> (StatusCode, Value) {
         self.send(reqwest::Method::POST, path, body).await
     }
@@ -287,6 +304,7 @@ impl InProcess {
             .plug(blank_usb_disk(dev, serial, SIZE), healthy_smart(serial));
         let d = self.wait_status(dev, "new").await;
         let id = d["disk_id"].as_str().unwrap().to_string();
+        self.api.quick_scan(&id).await;
         let (s, b) = self
             .api
             .post(

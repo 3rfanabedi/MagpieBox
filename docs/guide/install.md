@@ -141,7 +141,8 @@ Then, in this order:
 2. **Notifications**: add a channel (email, ntfy, Telegram, Gotify,
    WhatsApp, webhook) and a route (`*`, warning and above), and *Test* it.
 3. **Devices**: allow the USB port or enclosure your backup disks use, plug
-   in a disk, *Approve and format…*, print its label.
+   in a disk, *Run the quick scan* on its page, then *Approve and
+   format…*, print its label.
 4. **Disks & storage › Online storage › Add storage**: where backups are
    kept besides USB disks (step 3): a folder or mounted share, a NAS share,
    SFTP server, rest-server, S3 bucket or cloud drive. Fill in the details

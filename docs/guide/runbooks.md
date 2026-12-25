@@ -79,8 +79,8 @@ it.
 ### `disk.detected_foreign` (warning)
 A connected disk has data or partitions. MagpieBox does not touch it.
 **Do:** if it is a disk you want to reuse for backups, be sure its contents
-are not needed, then *Approve and format…* on **Devices** (you type its
-serial number, size and `ERASE`).
+are not needed, then on its page *Run the quick scan* (reads only) and
+*Approve and format…* (you type its serial number, size and `ERASE`).
 If it is a MagpieBox disk from another hub, it is recognised there, not here.
 
 ### `disk.not_eligible` (info)

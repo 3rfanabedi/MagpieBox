@@ -68,6 +68,23 @@ impl Hub {
             .await
             .unwrap()
     }
+    /// The quick scan a new disk needs before it can be formatted.
+    async fn quick_scan(&self, disk: &str) {
+        let (s, v) = self
+            .post(
+                &format!("/api/v1/disks/{disk}/checks"),
+                json!({ "tool": "quick_scan" }),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "quick scan: {v}");
+        for _ in 0..600 {
+            if self.get(&format!("/api/v1/disks/{disk}/checks")).await["running"].is_null() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("the quick scan of {disk} never ended");
+    }
     async fn post(&self, path: &str, body: Value) -> (StatusCode, Value) {
         let r = Client::new()
             .post(format!("{}{path}", self.base))
@@ -252,6 +269,7 @@ async fn pages_open_and_the_plug_in_assistant_follows_a_disk() {
         .wait_device(|d| d["device"]["name"] == "sdb" && d["status"] == "new")
         .await;
     let id = d["disk_id"].as_str().unwrap().to_string();
+    hub.quick_scan(&id).await;
     let (s, b) = hub
         .post(
             &format!("/api/v1/disks/{id}/approve-format"),
@@ -571,6 +589,7 @@ async fn smart_numbers_are_accepted_on_the_disk_page() {
         .wait_device(|d| d["device"]["name"] == "sdb" && d["status"] == "new")
         .await;
     let id = d["disk_id"].as_str().unwrap().to_string();
+    hub.quick_scan(&id).await;
     let (s, b) = hub
         .post(
             &format!("/api/v1/disks/{id}/approve-format"),
@@ -617,6 +636,7 @@ async fn disk_tools_run_from_the_disk_page() {
         .wait_device(|d| d["device"]["name"] == "sdb" && d["status"] == "new")
         .await;
     let id = d["disk_id"].as_str().unwrap().to_string();
+    hub.quick_scan(&id).await;
     let (s, b) = hub
         .post(
             &format!("/api/v1/disks/{id}/approve-format"),
@@ -709,6 +729,7 @@ async fn a_running_backup_page_shows_live_progress_and_stops() {
         .wait_device(|d| d["device"]["name"] == "sdb" && d["status"] == "new")
         .await;
     let disk = d["disk_id"].as_str().unwrap().to_string();
+    hub.quick_scan(&disk).await;
     let (s, b) = hub
         .post(
             &format!("/api/v1/disks/{disk}/approve-format"),
@@ -1150,6 +1171,7 @@ async fn readme_screenshot() {
         .wait_device(|d| d["device"]["name"] == "sdb" && d["status"] == "new")
         .await;
     let id = d["disk_id"].as_str().unwrap().to_string();
+    hub.quick_scan(&id).await;
     let (s, b) = hub
         .post(
             &format!("/api/v1/disks/{id}/approve-format"),
@@ -1355,5 +1377,47 @@ async fn a_failed_run_is_dismissed_and_a_storage_change_is_confirmed() {
         async |_| {},
     )
     .await;
+    let _ = hub.stop.send(());
+}
+
+/// A new disk is checked before it is formatted: Approve and format…
+/// appears once the quick scan passed, and the dialog shows the size as
+/// the hub wants it typed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_disk_is_checked_before_it_can_be_formatted() {
+    if !chromium_present() {
+        eprintln!("Chromium not found; skipping");
+        return;
+    }
+    let hub = start().await;
+    hub.post("/api/v1/allow-rules", json!({ "kind": "any_usb" }))
+        .await;
+    hub.fake
+        .plug(blank_usb_disk("sdb", "UI-Q", SIZE), healthy_smart("UI-Q"));
+    let d = hub
+        .wait_device(|d| d["device"]["name"] == "sdb" && d["status"] == "new")
+        .await;
+    let id = d["disk_id"].as_str().unwrap().to_string();
+    hub.browse(
+        json!([
+            { "go": format!("disk/{id}") },
+            { "wait_for": "Check the disk first" },
+            { "absent": "Approve and format" },
+            { "check": true },
+            { "click": "Run the quick scan" },
+            { "wait_for": "The disk passed its check", "max": 30 },
+            { "click": "Approve and format" },
+            { "wait_for": "Type the size as shown" },
+            { "expect": "4.00 TB" },
+            { "check": true },
+        ]),
+        1280,
+        async |_| {},
+    )
+    .await;
+    assert!(
+        hub.fake.log().iter().all(|l| !l.starts_with("format")),
+        "nothing formatted from the dialog alone"
+    );
     let _ = hub.stop.send(());
 }

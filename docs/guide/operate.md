@@ -41,7 +41,14 @@ something:
 ## Disks
 
 - **New disk**: allow its port or enclosure once (Devices), plug it in,
-  *Approve and format…*, print the label, stick it on the disk. Its QR
+  open it and *Run the quick scan*: MagpieBox reads a sample of the disk
+  (the start, the end and 256 pieces spread in between, about 400 MiB)
+  and its SMART health, in a minute or two, writing nothing. Only a disk
+  whose scan passed in the last day can be formatted: then *Approve and
+  format…* (type its serial and size as shown, e.g. `4.00 TB`), print the
+  label, stick it on the disk. A disk whose scan finds unreadable sectors,
+  reads very slowly, or that SMART calls failing, is not formatted; run
+  the full *Surface scan* (Tools) to see how much of it is affected. Its QR
   code holds a short note with the disk's details (name, model, serial,
   size, site, date registered, location and note): scan it with any phone
   camera, no app needed. It holds nothing secret and nothing about what is

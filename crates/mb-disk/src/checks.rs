@@ -34,6 +34,11 @@ pub const BAD_LISTED: usize = 1000;
 /// A scan stops after this many failing sectors: the disk is failing and
 /// reading the rest one sector at a time could take days.
 pub const BAD_STOP: u64 = 10_000;
+/// Quick scan: bytes read at each end of the disk (partition tables,
+/// filesystem headers, and where a fake-capacity disk breaks).
+pub const QUICK_EDGE: u64 = 64 * 1024 * 1024;
+/// Quick scan: pieces of [`CHUNK`] read evenly spread in between.
+pub const QUICK_PIECES: u64 = 256;
 /// Lines of a filesystem check's output kept.
 const OUTPUT_LINES: usize = 60;
 
@@ -42,6 +47,10 @@ const OUTPUT_LINES: usize = 60;
 pub enum Check {
     /// Read every sector; nothing is written.
     SurfaceScan,
+    /// Read a sample in a minute or two (the first and last
+    /// [`QUICK_EDGE`] bytes and [`QUICK_PIECES`] pieces spread over the
+    /// disk); nothing is written. Run before a new disk is formatted.
+    QuickScan,
     /// Write zeros to every sector, then read them back. Erases the disk.
     EraseTest,
     /// The filesystem on `part`; `repair` fixes what it finds.
@@ -53,9 +62,15 @@ pub enum Check {
 }
 
 impl Check {
+    /// Reads only: may run while the disk is mounted, never changes it.
+    pub fn read_only(&self) -> bool {
+        matches!(self, Check::SurfaceScan | Check::QuickScan)
+    }
+
     pub fn name(&self) -> &'static str {
         match self {
             Check::SurfaceScan => "surface scan",
+            Check::QuickScan => "quick scan",
             Check::EraseTest => "erase test",
             Check::Filesystem { repair: false, .. } => "filesystem check",
             Check::Filesystem { repair: true, .. } => "filesystem repair",
@@ -219,6 +234,10 @@ impl Runner {
                 let started = Instant::now();
                 match &check {
                     Check::SurfaceScan => scan_device(&dev, &st, &sp, false, started),
+                    Check::QuickScan => match open_device(&dev, false) {
+                        Ok(f) => quick_scan(&f, &st, &sp, started),
+                        Err(e) => lock(&st).finish(CheckState::Failed, Some(e)),
+                    },
                     Check::EraseTest => scan_device(&dev, &st, &sp, true, started),
                     Check::Filesystem {
                         part,
@@ -299,6 +318,123 @@ impl Aligned {
     fn get(&mut self, n: usize) -> &mut [u8] {
         let n = n.min(self.len);
         &mut self.buf[self.start..self.start + n]
+    }
+}
+
+fn open_device(dev: &Path, write: bool) -> Result<std::fs::File, String> {
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(write)
+        .custom_flags(rustix::fs::OFlags::DIRECT.bits() as i32)
+        .open(dev)
+        .map_err(|e| format!("could not open {}: {e}", dev.display()))
+}
+
+/// Where a quick scan reads on a disk of `total` bytes: (offset, length)
+/// pieces in order, whole sectors, not overlapping.
+pub fn quick_plan(total: u64, sector: u64) -> Vec<(u64, u64)> {
+    let total = total - total % sector;
+    let chunk = CHUNK as u64;
+    if total <= 2 * QUICK_EDGE + QUICK_PIECES * chunk {
+        // A small disk: read all of it.
+        let mut v = Vec::new();
+        let mut off = 0;
+        while off < total {
+            let n = (total - off).min(chunk);
+            v.push((off, n));
+            off += n;
+        }
+        return v;
+    }
+    let mut v = Vec::new();
+    let mut add = |from: u64, to: u64| {
+        let mut off = from;
+        while off < to {
+            let n = (to - off).min(chunk);
+            v.push((off, n));
+            off += n;
+        }
+    };
+    add(0, QUICK_EDGE);
+    let (lo, hi) = (QUICK_EDGE, total - QUICK_EDGE);
+    let step = (hi - lo) / (QUICK_PIECES + 1);
+    for i in 1..=QUICK_PIECES {
+        let at = lo + step * i;
+        let at = at - at % sector;
+        add(at, (at + chunk).min(hi));
+    }
+    add(hi, total);
+    v
+}
+
+/// The quick scan over any [`Device`]: read the pieces of [`quick_plan`];
+/// a piece that fails is read sector by sector. `total_bytes` in the
+/// status becomes the bytes it reads.
+pub fn quick_scan(dev: &dyn Device, st: &Mutex<CheckStatus>, stop: &AtomicBool, started: Instant) {
+    let (total, sector) = {
+        let s = lock(st);
+        (s.total_bytes, u64::from(s.sector_size))
+    };
+    let plan = quick_plan(total, sector);
+    let reading: u64 = plan.iter().map(|p| p.1).sum();
+    lock(st).total_bytes = reading;
+    let mut buf = Aligned::new(CHUNK);
+    let mut done = 0u64;
+    let mut slow = 0u32;
+    for (off, n) in plan {
+        if stop.load(Ordering::Relaxed) {
+            lock(st).finish(CheckState::Stopped, Some("stopped on request".into()));
+            return;
+        }
+        let t = Instant::now();
+        let piece = buf.get(n as usize);
+        if dev.read_at(piece, off).is_err() {
+            let mut s_off = off;
+            while s_off < off + n {
+                let one = &mut buf.get(n as usize)[..sector as usize];
+                if dev.read_at(one, s_off).is_err() {
+                    let mut s = lock(st);
+                    s.bad(s_off / sector);
+                    if s.bad_count >= BAD_STOP {
+                        s.finish(
+                            CheckState::FoundProblems,
+                            Some(format!(
+                                "stopped after {BAD_STOP} failing sectors: the disk is failing"
+                            )),
+                        );
+                        return;
+                    }
+                }
+                s_off += sector;
+            }
+        } else if t.elapsed() > Duration::from_secs(5) {
+            // 1 MiB taking seconds: the drive is retrying reads.
+            slow += 1;
+        }
+        done += n;
+        let mut s = lock(st);
+        s.bytes_done = done;
+        s.seconds_elapsed = started.elapsed().as_secs();
+    }
+    let mut s = lock(st);
+    if s.bad_count > 0 {
+        let n = s.bad_count;
+        s.finish(
+            CheckState::FoundProblems,
+            Some(format!(
+                "{n} sector{} of the sample could not be read",
+                if n == 1 { "" } else { "s" }
+            )),
+        );
+    } else if slow >= 3 {
+        s.finish(
+            CheckState::FoundProblems,
+            Some(format!(
+                "{slow} pieces of the sample took more than 5 seconds each to read: the disk is struggling"
+            )),
+        );
+    } else {
+        s.finish(CheckState::Passed, None);
     }
 }
 
@@ -609,6 +745,49 @@ mod tests {
         let st = Mutex::new(CheckStatus::new(check, size, 512));
         scan(d, &st, &AtomicBool::new(false), write, Instant::now());
         lock(&st).clone()
+    }
+
+    #[test]
+    fn the_quick_plan_reads_both_ends_and_a_spread_sample() {
+        let tb = 4_000_787_030_016u64;
+        let plan = super::quick_plan(tb, 512);
+        let read: u64 = plan.iter().map(|p| p.1).sum();
+        assert_eq!(read, 2 * QUICK_EDGE + QUICK_PIECES * CHUNK as u64);
+        assert_eq!(plan[0].0, 0);
+        let last = plan.last().unwrap();
+        assert_eq!(
+            last.0 + last.1,
+            tb - tb % 512,
+            "reads up to the last sector"
+        );
+        for w in plan.windows(2) {
+            assert!(w[0].0 + w[0].1 <= w[1].0, "in order, no overlap: {w:?}");
+        }
+        assert!(plan.iter().all(|p| p.0 % 512 == 0 && p.1 % 512 == 0));
+        // A small disk is read whole.
+        let small = 3 * CHUNK as u64 + 4096;
+        let plan = super::quick_plan(small, 512);
+        assert_eq!(plan.iter().map(|p| p.1).sum::<u64>(), small);
+    }
+
+    #[test]
+    fn a_quick_scan_finds_unreadable_sectors_in_its_sample_and_writes_nothing() {
+        let size = 3 * CHUNK + 4096;
+        let d = disk(size, &[5, 6150], &[]);
+        let st = Mutex::new(CheckStatus::new(Check::QuickScan, size as u64, 512));
+        super::quick_scan(&d, &st, &AtomicBool::new(false), Instant::now());
+        let s = lock(&st).clone();
+        assert_eq!(s.state, CheckState::FoundProblems, "{s:?}");
+        assert_eq!(s.bad_sectors, vec![5, 6150]);
+        assert_eq!(s.bytes_done, size as u64);
+        assert!(
+            d.data.borrow().iter().all(|b| *b == 7),
+            "a scan never writes"
+        );
+        let clean = disk(size, &[], &[]);
+        let st = Mutex::new(CheckStatus::new(Check::QuickScan, size as u64, 512));
+        super::quick_scan(&clean, &st, &AtomicBool::new(false), Instant::now());
+        assert_eq!(lock(&st).state, CheckState::Passed);
     }
 
     #[test]

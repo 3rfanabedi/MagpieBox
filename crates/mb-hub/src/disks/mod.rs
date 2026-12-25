@@ -1134,6 +1134,19 @@ pub async fn approve_format(
             disk.state.as_str()
         )));
     }
+    if let Some(what) = checks::running_on(state, disk_id).await {
+        return Err(HubError::Conflict(format!(
+            "a {what} is running on this disk: wait for it to finish"
+        )));
+    }
+    // Only a disk that passed its quick scan is formatted.
+    {
+        let (id, health, name) = (disk_id.to_string(), disk.health.clone(), disk.display());
+        state
+            .db
+            .call(move |c| checks::may_format(c, &id, &health, &name))
+            .await?;
+    }
     // Typed confirmation (plan B.9.2).
     let expected_id = a
         .device

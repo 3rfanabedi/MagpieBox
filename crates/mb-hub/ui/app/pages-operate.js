@@ -493,7 +493,7 @@
     if (d.state === 'mounted' && op) actions.push(h(MB.Button, { key: 'e', icon: 'unplug', onClick: function () { post('/disks/' + id + '/eject', {}, 'Ejecting: wait for “safe to remove”'); } }, 'Safe eject'));
     if (d.seq_number && d.state !== 'retired') actions.push(h(MB.Button, { key: 'p', icon: 'plug', href: '#plug/' + id }, 'Plug-in assistant'));
     if (d.seq_number) actions.push(h(LabelPrint, { key: 'l', id: id }));
-    if ((d.state === 'new' || d.state === 'unknown_foreign') && admin) actions.push(h(MB.Button, { key: 'a', variant: 'primary', icon: 'check', onClick: function () { setDialog('approve'); } }, 'Approve and format…'));
+    var fresh = d.state === 'new' || d.state === 'unknown_foreign';
     if (admin && d.health === 'warning' && d.seq_number && d.state !== 'retired') actions.push(h(MB.Button, { key: 's', variant: 'secondary', icon: 'check', onClick: function () { setDialog('smart'); } }, 'Accept these SMART numbers…'));
     if (admin && d.smart_accepted) actions.push(h(MB.Button, { key: 'su', variant: 'ghost', icon: 'x', onClick: function () { act.run(A.api('/disks/' + id + '/smart-accept', { method: 'DELETE' }).then(function (r) { load.reload(); return r; }), 'Accepted SMART numbers cleared'); } }, 'Stop accepting SMART numbers'));
     if (admin && d.state !== 'retired' && d.state !== 'new' && d.state !== 'unknown_foreign') actions.push(h(MB.Button, { key: 'r', variant: 'ghost', icon: 'archive', onClick: function () { setDialog('retire'); } }, 'Retire…'));
@@ -520,6 +520,7 @@
           h(MB.Metric, { label: 'Last plugged in', value: d.last_plugged_at ? A.ago(d.last_plugged_at) : 'never', sub: A.dateTime(d.last_plugged_at) })),
         h(A.Kv, { items: Object.assign({ State: (d.state || '').replace(/_/g, ' '), Health: d.health + (d.health_detail ? ' · ' + d.health_detail : ''), Serial: d.serial, WWN: d.wwn, Filesystem: (d.filesystem || '—') + ' · ' + (d.fs_label || ''), 'FS UUID': d.fs_uuid, USB: (d.usb_vendor_id || '') + ':' + (d.usb_product_id || '') + ' · ' + (d.usb_driver || ''), Registered: A.dateTime(d.registered_at) }, d.smart_accepted ? { 'SMART accepted': smartAccepted(d.smart_accepted) } : {}, { Notes: foreign ? d.foreign_reason : d.notes }) }),
         actions.length ? h('div', { className: 'mb-row', style: { marginTop: 12 } }, actions) : null,
+        fresh ? h(QuickCheck, { d: d, admin: admin, onApprove: function () { setDialog('approve'); }, reload: load.reload }) : null,
         foreign ? null : h(window.MBAssure.OffsiteSwitch, { d: d, onDone: load.reload }),
         h(window.MBForms.DiskAdmin, { d: d, repos: repos.length, reload: load.reload })),
       tab !== 'history' ? null : h(MB.BentoCard, Object.assign({ span: 12, flush: true, icon: 'logs', title: 'History', meta: hist.length + ' events' },
@@ -546,6 +547,41 @@
     var parts = [[a.reallocated_sectors, 'reallocated'], [a.pending_sectors, 'pending'], [a.offline_uncorrectable, 'offline uncorrectable'], [a.reported_uncorrectable, 'reported uncorrectable']]
       .filter(function (x) { return x[0]; }).map(function (x) { return x[0] + ' ' + x[1]; });
     return (parts.join(', ') || 'none') + (a.at ? ' · since ' + A.dateTime(a.at) : '');
+  }
+
+  /* A new or foreign disk is checked before it is formatted: the quick
+     scan reads a sample (both ends and pieces spread over the disk) in a
+     minute or two and writes nothing; SMART is read again afterwards. The
+     hub formats only a disk whose scan passed within a day. */
+  var SCAN_VALID_MS = 24 * 3600e3;
+  function QuickCheck(p) {
+    var d = p.d, id = d.id, path = '/disks/' + id + '/checks', load = A.useLoad([path]), act = A.useAction();
+    var v = load.data && load.data[path], run = v && v.running;
+    R.useEffect(function () { if (!run) return undefined; var t = setInterval(load.reload, 1500); return function () { clearInterval(t); }; }, [!!run]);
+    var was = R.useRef(false);
+    R.useEffect(function () { if (was.current && !run) p.reload(); was.current = !!run; }, [!!run]);
+    if (!v) return null;
+    var last = (v.history || []).filter(function (e) { return e.kind === 'check_finished' && e.json && e.json.check && (e.json.check.kind === 'quick_scan' || e.json.check.kind === 'surface_scan'); })[0];
+    var passed = last && last.json.state === 'passed', recent = last && Date.now() - new Date(last.at).getTime() < SCAN_VALID_MS;
+    var failing = d.health === 'failing', ok = passed && recent && !failing;
+    var name = A.destName(d), rs = run && run.status;
+    function scan() { act.run(A.api(path, { method: 'POST', body: { tool: 'quick_scan' } }).then(load.reload), 'Quick scan started'); }
+    var tone = run ? 'info' : failing || (last && !passed) ? 'danger' : ok ? 'good' : 'info';
+    var title = run ? 'Checking ' + name + '…' : failing ? 'SMART says this disk is failing' : last && !passed ? 'The disk did not pass its check' : ok ? 'The disk passed its check' : last ? 'Check the disk again' : 'Check the disk first';
+    return h('div', { className: 'app-quick-check', style: { marginTop: 12 } },
+      h(A.ActionResult, { action: act }),
+      h(MB.Alert, { tone: tone, title: title },
+        run ? h(F, null,
+          h(MB.Progress, { value: (run.percent || 0) * 100, live: true, tone: 'info', label: 'Quick scan progress' }),
+          h('p', { className: 'mb-t3', role: 'status' }, rs ? A.bytes(rs.bytes_done) + ' of ' + A.bytes(rs.total_bytes) + ' read' + (rs.bad_count ? ' · ' + rs.bad_count + ' unreadable sectors so far' : '') : 'Starting…'))
+          : failing ? h('p', null, (d.health_detail || 'The drive reports that it is failing') + '. Do not use it for backups.')
+          : last && !passed ? h('p', null, last.json.summary || last.json.message || 'Some of the disk could not be read.')
+          : ok ? h('p', null, (last.json.summary || 'No read errors.') + ' Checked ' + A.ago(last.at) + '.' + (d.health === 'warning' ? ' SMART warns about it, though: ' + (d.health_detail || 'see Health') + '.' : ''))
+          : h('p', null, 'Before ' + name + ' is formatted, MagpieBox reads a sample of it (the start, the end and pieces spread in between, about 400 MiB) and its SMART health. It takes a minute or two and writes nothing, so the data on it stays as it is.' + (last ? ' The last check is more than a day old.' : '')),
+        p.admin && !run ? h('div', { className: 'mb-row', style: { marginTop: 8 } },
+          ok ? h(MB.Button, { variant: 'primary', icon: 'check', onClick: p.onApprove }, 'Approve and format…') : null,
+          h(MB.Button, { variant: ok ? 'ghost' : 'primary', icon: 'activity', disabled: act.state.busy || failing, onClick: scan }, last ? 'Run the quick scan again' : 'Run the quick scan')) : null,
+        !p.admin ? h('p', { className: 'mb-t3' }, 'An admin checks and formats new disks.') : null));
   }
 
   /* Disk tools (GET/POST /disks/{id}/checks): the drive's self-test, a
@@ -589,7 +625,9 @@
           h(MB.Button, { icon: 'clock', disabled: !can || (st && st.running), onClick: function () { start({ tool: 'self_test', long: true }, 'Long self-test started'); } }, 'Long test' + (st && st.long_minutes ? ' (' + hours(st.long_minutes) + ')' : '')))),
       h(MB.BentoCard, { span: 6, icon: 'activity', title: 'Surface scan', meta: 'reads every sector, writes nothing' },
         h('p', null, 'Lists the sectors that cannot be read. About 8–12 hours for 4–5 TB; backups to this disk wait meanwhile.'),
-        h(MB.Button, { icon: 'activity', disabled: !can, onClick: function () { start({ tool: 'surface_scan' }, 'Surface scan started'); } }, 'Start surface scan')),
+        h('div', { className: 'mb-row' },
+          h(MB.Button, { icon: 'activity', disabled: !can, onClick: function () { start({ tool: 'surface_scan' }, 'Surface scan started'); } }, 'Start surface scan'),
+          h(MB.Button, { variant: 'ghost', icon: 'activity', disabled: !can, onClick: function () { start({ tool: 'quick_scan' }, 'Quick scan started'); } }, 'Quick scan (a minute or two)'))),
       h(MB.BentoCard, { span: 6, icon: 'shield-check', title: 'Filesystem check', meta: d.filesystem || '' },
         h('p', null, 'Checks the MagpieBox filesystem on the disk; the repair fixes what it finds. The disk is unmounted meanwhile, then mounted and checked again.'),
         h('div', { className: 'mb-row' },

@@ -457,7 +457,7 @@ impl FakeDisks {
                 s.check.name()
             )));
         }
-        if check != Check::SurfaceScan && d.mounted_at.is_some() {
+        if !check.read_only() && d.mounted_at.is_some() {
             return Err(DiskError::Invalid(format!(
                 "{devnode} is mounted: unmount it first"
             )));
@@ -478,7 +478,7 @@ impl FakeDisks {
             s.seconds_elapsed = started.elapsed().as_secs();
             if f >= 1.0 {
                 match s.check.clone() {
-                    Check::SurfaceScan => {
+                    Check::SurfaceScan | Check::QuickScan => {
                         for b in d.bad.iter().chain(&d.dead) {
                             s.bad_sectors.push(*b);
                         }

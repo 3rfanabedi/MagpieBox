@@ -117,6 +117,23 @@ impl Hub {
             .await
             .unwrap()
     }
+    /// The quick scan a new disk needs before it can be formatted.
+    async fn quick_scan(&self, disk: &str) {
+        let (s, v) = self
+            .post(
+                &format!("/api/v1/disks/{disk}/checks"),
+                json!({ "tool": "quick_scan" }),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "quick scan: {v}");
+        for _ in 0..600 {
+            if self.get(&format!("/api/v1/disks/{disk}/checks")).await["running"].is_null() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("the quick scan of {disk} never ended");
+    }
     async fn post(&self, path: &str, body: Value) -> (StatusCode, Value) {
         let r = self
             .c()
@@ -215,8 +232,39 @@ async fn new_disk_lifecycle_from_plug_to_shelf_and_back() {
             .contains(&"disk.detected_new".to_string())
     );
 
-    // 3. Approval needs the right serial and size, and an unlocked vault.
+    // 3. Formatting needs a passed quick scan first (it only reads).
     let url = format!("/api/v1/disks/{disk_id}/approve-format");
+    let (s, b) = hub.post(&url, approve("WD-TEST0001", "4.00 TB", "")).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{b}");
+    assert!(
+        b["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("quick scan"),
+        "{b}"
+    );
+    hub.fake.set_bad_sectors("sdb", &[7], &[]);
+    hub.quick_scan(&disk_id).await;
+    let (s, b) = hub.post(&url, approve("WD-TEST0001", "4.00 TB", "")).await;
+    assert_eq!(s, StatusCode::CONFLICT, "a scan that found problems: {b}");
+    assert!(
+        b["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("did not pass"),
+        "{b}"
+    );
+    hub.fake.set_bad_sectors("sdb", &[], &[]);
+    hub.quick_scan(&disk_id).await;
+    assert!(
+        hub.fake
+            .log()
+            .iter()
+            .all(|l| !l.starts_with("format") && !l.starts_with("mount")),
+        "a quick scan neither mounts nor writes"
+    );
+
+    // Approval needs the right serial and size, and an unlocked vault.
     assert_eq!(
         hub.post(&url, approve("WRONG", "4.00 TB", "")).await.0,
         StatusCode::BAD_REQUEST
@@ -391,6 +439,7 @@ async fn foreign_disk_needs_erase_and_system_disks_are_never_eligible() {
         "foreign data is never mounted"
     );
     let disk_id = dev["disk_id"].as_str().unwrap();
+    hub.quick_scan(&disk_id).await;
     let url = format!("/api/v1/disks/{disk_id}/approve-format");
     let (s, body) = hub.post(&url, approve("WD-FOREIGN1", "4.00 TB", "")).await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{body}");
