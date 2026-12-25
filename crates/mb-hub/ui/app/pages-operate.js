@@ -630,14 +630,15 @@
     function field(k, label, hint) {
       return h('div', { className: 'mb-field' }, h('label', { htmlFor: 'ap-' + k }, label), h('input', { id: 'ap-' + k, className: 'mb-input', value: v[k], autoComplete: 'off', onChange: function (e) { var o = Object.assign({}, v); o[k] = e.target.value; set(o); } }), hint ? h('span', { className: 'mb-hint' }, hint) : null);
     }
-    var size = A.bytes(d.size_bytes, 1);
+    // As the hub writes it ("5.00 TB"); "5.0 TB" or the byte count work too.
+    var size = A.bytes(d.size_bytes, 2);
     return h('div', { className: 'mb-scrim', role: 'presentation' }, h('div', { className: 'mb-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ap-title' },
       h('div', { className: 'mb-dialog-head' }, h(MB.Icon, { name: 'alert-triangle', size: 18 }), h('h2', { id: 'ap-title' }, 'Format ' + (d.model || 'this disk') + '?')),
       h('div', { className: 'mb-dialog-body' },
         h('p', null, 'The disk is partitioned and formatted (ext4) and becomes the next MBX disk. Everything on it is erased.'),
         h(A.Kv, { items: { Model: d.model, Serial: d.serial, Size: size + ' (' + d.size_bytes + ' bytes)', Found: foreign ? d.foreign_reason : 'blank disk' } }),
         field('serial', 'Type the serial number', d.serial),
-        field('size', 'Type the size as shown', size),
+        field('size', 'Type the size as shown', size + ' (or the number of bytes)'),
         foreign ? field('erase', 'Type ERASE to confirm the data on it can be destroyed') : null),
       h('div', { className: 'mb-dialog-foot' }, h('span', { className: 'mb-audit mb-t3' }, 'Written to the audit log'),
         h(MB.Button, { onClick: p.onCancel }, 'Cancel'),

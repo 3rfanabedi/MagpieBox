@@ -526,6 +526,9 @@ mod tests {
         let c: Config =
             toml::from_str("[updates]\nurl = \"http://192.0.2.1:8480/releases.json\"\n").unwrap();
         assert!(c.updates.allowed());
-        assert_eq!(c.updates.ignored_url(), Some("http://192.0.2.1:8480/releases.json"));
+        assert_eq!(
+            c.updates.ignored_url(),
+            Some("http://192.0.2.1:8480/releases.json")
+        );
     }
 }

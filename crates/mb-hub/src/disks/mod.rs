@@ -1022,9 +1022,72 @@ pub struct ApproveInput {
     pub filesystem: Filesystem,
 }
 
-fn size_matches(typed: &str, bytes: u64) -> bool {
+/// The size typed back before formatting: the exact byte count, or the
+/// size as shown ("5.00 TB"; also "5.0 TB", "5.00tb", "5,00 TB"). The
+/// number must be the disk's size rounded to the digits typed, with at
+/// least one decimal unless it is 100 or more in that unit ("500 GB"), so
+/// a different disk of about the same size is still told apart.
+pub(crate) fn size_matches(typed: &str, bytes: u64) -> bool {
     let t = typed.trim();
-    t == bytes.to_string() || t.eq_ignore_ascii_case(&label::human_size(bytes))
+    if t == bytes.to_string() {
+        return true;
+    }
+    let t = t.replace(',', ".");
+    let split = t
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(t.len());
+    let (num, unit) = (t[..split].trim(), t[split..].trim());
+    let scale: u32 = match unit.to_ascii_lowercase().as_str() {
+        "kb" => 1,
+        "mb" => 2,
+        "gb" => 3,
+        "tb" => 4,
+        _ => return false,
+    };
+    let (whole, frac) = num.split_once('.').unwrap_or((num, ""));
+    if whole.is_empty() || !whole.bytes().all(|b| b.is_ascii_digit()) || frac.len() > 2 {
+        return false;
+    }
+    let Ok(typed_v) = num.parse::<f64>() else {
+        return false;
+    };
+    let value = bytes as f64 / 1000f64.powi(scale as i32);
+    if frac.is_empty() && value < 100.0 {
+        return false;
+    }
+    let f = 10f64.powi(frac.len() as i32);
+    ((value * f).round() - (typed_v * f).round()).abs() < 0.5
+}
+
+#[cfg(test)]
+mod size_tests {
+    use super::size_matches;
+
+    #[test]
+    fn the_size_can_be_typed_as_shown() {
+        let five = 5_000_947_302_400; // 5.00 TB
+        for ok in [
+            "5.00 TB",
+            "5.0 TB",
+            "5.00tb",
+            "5,00 TB",
+            " 5.0  TB ",
+            "5000947302400",
+            "5000.9 GB",
+        ] {
+            assert!(size_matches(ok, five), "{ok}");
+        }
+        for bad in [
+            "5 TB", "4.9 TB", "5.01 TB", "5.000 TB", "5.00 TiB", "5.00", "TB", "", "-5.00 TB",
+            "5.0.0 TB",
+        ] {
+            assert!(!size_matches(bad, five), "{bad}");
+        }
+        // Whole numbers only where they still tell disks apart.
+        assert!(size_matches("500 GB", 500_107_862_016));
+        assert!(!size_matches("4 TB", 4_000_787_030_016));
+        assert!(size_matches("4.00 TB", 4_000_787_030_016));
+    }
 }
 
 /// Approve formatting of a plugged-in new or foreign disk. Returns at once;
