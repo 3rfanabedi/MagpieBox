@@ -70,9 +70,8 @@ impl WebhookChannel {
     /// The caller must have installed a rustls crypto provider (the hub uses
     /// `ring`) before creating channels.
     pub fn new(url: String, secret: Vec<u8>, timeout: Duration) -> Result<Self, SendError> {
-        let client = reqwest::Client::builder()
-            .timeout(timeout)
-            .user_agent(concat!("MagpieBox/", env!("CARGO_PKG_VERSION")))
+        crate::outbound::check_url(&url).map_err(SendError::permanent)?;
+        let client = crate::outbound::client_builder(timeout)
             .build()
             .map_err(|e| SendError::permanent(format!("webhook client: {e}")))?;
         Ok(WebhookChannel {
@@ -96,7 +95,10 @@ impl WebhookChannel {
             .body(body)
             .send()
             .await
-            .map_err(|e| SendError::retryable(format!("webhook request failed: {e}")))?;
+            // Never the URL: it may carry the receiver's secret (F-008).
+            .map_err(|e| {
+                SendError::retryable(format!("webhook request failed: {}", e.without_url()))
+            })?;
         let status = resp.status();
         if status.is_success() {
             Ok(())

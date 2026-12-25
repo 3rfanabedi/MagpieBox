@@ -55,7 +55,7 @@ pub enum LoginOutcome {
     NeedsTotp { cookie: String },
 }
 
-/// Failed sign-ins are counted per address (the configured limit) and per
+/// Sign-in attempts are counted per address (the configured limit) and per
 /// user name (five times that): an account under a spread-out guessing
 /// attack is slowed down, but a few wrong passwords from one place do not
 /// lock its owner out everywhere.
@@ -63,9 +63,35 @@ fn rate_ok(state: &AppState, username: &str, ip: &str) -> bool {
     state.login_limiter.allowed(&ip_key(ip)) && state.user_limiter.allowed(&user_key(username))
 }
 
-fn rate_failed(state: &AppState, username: &str, ip: &str) {
-    state.login_limiter.record_failure(&ip_key(ip));
-    state.user_limiter.record_failure(&user_key(username));
+/// Count one attempt before any password is checked; a success clears the
+/// count again ([`rate_reset`]). Counting only after the check let hundreds
+/// of sign-ins sent at once all pass and run their 64 MiB hash (F-015).
+fn rate_take(state: &AppState, username: &str, ip: &str) -> bool {
+    state.login_limiter.try_take(&ip_key(ip)) && state.user_limiter.try_take(&user_key(username))
+}
+
+/// How many password hashes may run at once: one per CPU, at most four
+/// (each takes 64 MiB).
+pub(crate) fn hash_slot_count() -> usize {
+    std::thread::available_parallelism()
+        .map(std::num::NonZeroUsize::get)
+        .unwrap_or(1)
+        .clamp(1, 4)
+}
+
+/// A turn to check a password. Move it into the blocking task so the slot
+/// stays taken while the hash runs, even if the client goes away. Waiting
+/// longer than ten seconds answers "too many requests".
+pub(crate) async fn hash_slot(state: &AppState) -> HubResult<tokio::sync::OwnedSemaphorePermit> {
+    match tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        state.hash_slots.clone().acquire_owned(),
+    )
+    .await
+    {
+        Ok(Ok(p)) => Ok(p),
+        _ => Err(HubError::RateLimited),
+    }
 }
 
 /// Usernames are at most 64 characters (`users::validate_username`), so a
@@ -99,13 +125,15 @@ fn ip_key(ip: &str) -> String {
     }
 }
 
-fn rate_reset(state: &AppState, username: &str, ip: &str) {
+pub(crate) fn rate_reset(state: &AppState, username: &str, ip: &str) {
     state.login_limiter.reset(&ip_key(ip));
     state.user_limiter.reset(&user_key(username));
 }
 
+/// Count this attempt, or refuse it when the address or the user name has
+/// used up its attempts. Every password or code check goes through here.
 pub(crate) async fn check_rate(state: &Arc<AppState>, username: &str, ip: &str) -> HubResult<()> {
-    if rate_ok(state, username, ip) {
+    if rate_take(state, username, ip) {
         return Ok(());
     }
     // One audit entry per address and window: refused attempts need no
@@ -137,7 +165,7 @@ pub(crate) async fn login_failed(
     ip: &str,
     reason: &str,
 ) -> HubError {
-    rate_failed(state, username, ip);
+    // The attempt was already counted by `check_rate`.
     let (u, i, r) = (clip_username(username), ip.to_string(), reason.to_string());
     let limited = !rate_ok(state, username, ip);
     let res = state
@@ -169,9 +197,11 @@ pub async fn login(
     user_agent: Option<&str>,
 ) -> HubResult<LoginOutcome> {
     check_rate(state, username, ip).await?;
+    let slot = hash_slot(state).await?;
     let (u, p) = (username.to_string(), password.to_string());
     let user = state
         .blocking(move |s| {
+            let _slot = slot;
             let user = s.db.with_sync(|c| Ok(users::by_username(c, &u)?))?;
             // Always run a hash verification so timing does not reveal
             // whether the username exists.
@@ -248,26 +278,41 @@ pub(crate) fn verify_user_totp(
     Ok(totp::verify(&secret, code, now, last).and_then(|s| i64::try_from(s).ok()))
 }
 
-/// Second login step for a TOTP-pending session.
+/// Second login step for a TOTP-pending session. On success the pending
+/// session is deleted and a new one is issued: the cookie value seen before
+/// the code was typed never becomes a signed-in session (F-007). Returns the
+/// new cookie value.
 pub async fn login_totp(
     state: &Arc<AppState>,
     session_token_hash: Vec<u8>,
     user: User,
     code: &str,
     ip: &str,
-) -> HubResult<()> {
+    user_agent: Option<&str>,
+) -> HubResult<String> {
     check_rate(state, &user.username, ip).await?;
     let (u, c) = (user.clone(), code.to_string());
     let step = state.blocking(move |s| verify_user_totp(s, &u, &c)).await?;
     let Some(step) = step else {
         return Err(login_failed(state, &user.username, ip, "bad TOTP code").await);
     };
-    let ip_s = ip.to_string();
+    let (ip_s, ua) = (ip.to_string(), user_agent.map(str::to_string));
     let uname = user.username.clone();
-    state
+    let max_hours = state.cfg.security.session_max_hours;
+    let cookie = state
         .write(move |tx| {
-            users::set_totp_last_step(tx.conn, &user.id, step)?;
-            users::complete_totp(tx.conn, &session_token_hash)?;
+            if !users::use_totp_step(tx.conn, &user.id, step)? {
+                return Ok(None);
+            }
+            users::delete_session(tx.conn, &session_token_hash)?;
+            let (cookie, _) = users::create_session(
+                tx.conn,
+                &user,
+                false,
+                max_hours,
+                Some(&ip_s),
+                ua.as_deref(),
+            )?;
             tx.audit(
                 &Actor::User {
                     username: user.username.clone(),
@@ -277,11 +322,14 @@ pub async fn login_totp(
                 Some(&ip_s),
                 serde_json::json!({ "method": "password+totp" }),
             )?;
-            Ok(())
+            Ok(Some(cookie))
         })
         .await?;
+    let Some(cookie) = cookie else {
+        return Err(login_failed(state, &uname, ip, "TOTP code already used").await);
+    };
     rate_reset(state, &uname, ip);
-    Ok(())
+    Ok(cookie)
 }
 
 pub async fn logout(state: &Arc<AppState>, caller: &Caller, token_hash: Vec<u8>) -> HubResult<()> {
@@ -311,6 +359,7 @@ pub async fn issue_token_with_password(
     ip: &str,
 ) -> HubResult<(String, ApiToken)> {
     check_rate(state, username, ip).await?;
+    let slot = hash_slot(state).await?;
     let (u, p, code) = (
         username.to_string(),
         password.to_string(),
@@ -318,6 +367,7 @@ pub async fn issue_token_with_password(
     );
     let verified = state
         .blocking(move |s| {
+            let _slot = slot;
             let user = s.db.with_sync(|c| Ok(users::by_username(c, &u)?))?;
             let hash = user
                 .as_ref()
@@ -343,18 +393,25 @@ pub async fn issue_token_with_password(
         return Err(login_failed(state, username, ip, "bad credentials for token").await);
     };
     let (name, ip_s) = (token_name.to_string(), ip.to_string());
-    state
+    let issued = state
         .write(move |tx| {
-            if let Some(st) = step {
-                users::set_totp_last_step(tx.conn, &user.id, st)?;
+            if let Some(st) = step
+                && !users::use_totp_step(tx.conn, &user.id, st)?
+            {
+                return Ok(None);
             }
             let (secret, t) = users::create_token(tx.conn, &user, &name, user.role, Some(90))?;
             tx.audit(&Actor::User { username: user.username.clone() }, "api_token.created",
                      Some(&t.name), Some(&ip_s),
                      serde_json::json!({ "role": t.role.as_str(), "via": "password", "expires_at": t.expires_at }))?;
-            Ok((secret, t))
+            Ok(Some((secret, t)))
         })
-        .await
+        .await?;
+    let Some(issued) = issued else {
+        return Err(login_failed(state, username, ip, "TOTP code already used").await);
+    };
+    rate_reset(state, username, ip);
+    Ok(issued)
 }
 
 // ------------------------------------------------------------- setup
@@ -377,26 +434,36 @@ pub async fn setup(state: &Arc<AppState>, input: SetupInput, ip: &str) -> HubRes
             "use a different vault passphrase than the admin password".into(),
         ));
     }
+    // Wrong setup tokens are counted under their own key (they do not lock
+    // sign-ins out), and audited once per address and window, so they
+    // cannot fill the audit log (DOS-04, observation O-1).
+    let key = format!("setup:{}", ip_key(ip));
+    if !state.login_limiter.allowed(&key) {
+        return Err(HubError::RateLimited);
+    }
     let token = input.token.clone();
     let valid = state
         .db
         .call(move |c| Ok(users::count(c)? == 0 && setup::token_valid(c, &token)?))
         .await?;
     if !valid {
-        state.login_limiter.record_failure(&format!("ip:{ip}"));
-        let ip_s = ip.to_string();
-        state
-            .write(move |tx| {
-                tx.audit(
-                    &Actor::Anonymous,
-                    "setup.failed",
-                    None,
-                    Some(&ip_s),
-                    serde_json::json!({ "reason": "bad token or already complete" }),
-                )?;
-                Ok(())
-            })
-            .await?;
+        state.login_limiter.record_failure(&key);
+        if state.refusal_log.allowed(&key) {
+            state.refusal_log.record_failure(&key);
+            let ip_s = ip.to_string();
+            state
+                .write(move |tx| {
+                    tx.audit(
+                        &Actor::Anonymous,
+                        "setup.failed",
+                        None,
+                        Some(&ip_s),
+                        serde_json::json!({ "reason": "bad token or already complete" }),
+                    )?;
+                    Ok(())
+                })
+                .await?;
+        }
         return Err(HubError::BadRequest(
             "setup token is wrong or setup is already complete".into(),
         ));
@@ -923,28 +990,64 @@ pub async fn totp_confirm(
         .await
 }
 
-pub async fn totp_disable(state: &Arc<AppState>, caller: &Caller, password: &str) -> HubResult<()> {
-    let (pw, hash) = (password.to_string(), caller.user.password_hash.clone());
-    let ok = state
-        .blocking(move |_| Ok(crypto::verify_password(&pw, &hash)))
-        .await?;
-    if !ok {
-        return Err(HubError::BadRequest("password is wrong".into()));
+/// Turning two-factor off needs the password *and* a current code, and both
+/// are counted like sign-in attempts (F-009): a stolen session alone cannot
+/// remove the second factor or guess the password here without limit.
+pub async fn totp_disable(
+    state: &Arc<AppState>,
+    caller: &Caller,
+    password: &str,
+    code: &str,
+) -> HubResult<()> {
+    let user = caller.user.clone();
+    if !user.totp_enabled {
+        return Err(HubError::Conflict(
+            "two-factor sign-in is already off".into(),
+        ));
     }
-    let (actor, ip, user) = (caller.actor.clone(), caller.ip.clone(), caller.user.clone());
-    state
+    check_rate(state, &user.username, &caller.ip).await?;
+    let slot = hash_slot(state).await?;
+    let (pw, c, u) = (password.to_string(), code.trim().to_string(), user.clone());
+    let step = state
+        .blocking(move |s| {
+            let _slot = slot;
+            if !crypto::verify_password(&pw, &u.password_hash) {
+                return Ok(None);
+            }
+            verify_user_totp(s, &u, &c)
+        })
+        .await?;
+    let wrong = || HubError::BadRequest("the password or the code is wrong".into());
+    let Some(step) = step else {
+        return Err(
+            match login_failed(state, &user.username, &caller.ip, "two-factor off").await {
+                HubError::RateLimited => HubError::RateLimited,
+                _ => wrong(),
+            },
+        );
+    };
+    let (actor, ip, u) = (caller.actor.clone(), caller.ip.clone(), user.clone());
+    let done = state
         .write(move |tx| {
-            users::set_totp(tx.conn, &user.id, None)?;
+            if !users::use_totp_step(tx.conn, &u.id, step)? {
+                return Ok(false);
+            }
+            users::set_totp(tx.conn, &u.id, None)?;
             tx.audit(
                 &actor,
                 "user.totp_disabled",
-                Some(&user.username),
+                Some(&u.username),
                 Some(&ip),
                 serde_json::json!({}),
             )?;
-            Ok(())
+            Ok(true)
         })
-        .await
+        .await?;
+    if !done {
+        return Err(wrong());
+    }
+    rate_reset(state, &user.username, &caller.ip);
+    Ok(())
 }
 
 pub async fn change_password(
@@ -954,6 +1057,9 @@ pub async fn change_password(
     new: &str,
 ) -> HubResult<()> {
     users::validate_password(new)?;
+    // The current password is checked like a sign-in (F-009).
+    check_rate(state, &caller.user.username, &caller.ip).await?;
+    let slot = hash_slot(state).await?;
     let (cur, new_s, hash, kdf) = (
         current.to_string(),
         new.to_string(),
@@ -962,12 +1068,22 @@ pub async fn change_password(
     );
     let new_hash = state
         .blocking(move |_| {
+            let _slot = slot;
             if !crypto::verify_password(&cur, &hash) {
-                return Err(HubError::BadRequest("current password is wrong".into()));
+                return Ok(None);
             }
-            Ok(crypto::hash_password(&new_s, kdf)?)
+            Ok(Some(crypto::hash_password(&new_s, kdf)?))
         })
         .await?;
+    let Some(new_hash) = new_hash else {
+        return Err(
+            match login_failed(state, &caller.user.username, &caller.ip, "password change").await {
+                HubError::RateLimited => HubError::RateLimited,
+                _ => HubError::BadRequest("current password is wrong".into()),
+            },
+        );
+    };
+    rate_reset(state, &caller.user.username, &caller.ip);
     let (actor, ip, user) = (caller.actor.clone(), caller.ip.clone(), caller.user.clone());
     state
         .write(move |tx| {

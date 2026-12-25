@@ -43,7 +43,7 @@ One row per test, in runbook order.
 > the MagpieBox security runbook, which follows OWASP ASVS 4.0.3 level 2,
 > the OWASP Web Security Testing Guide and the OWASP API Security Top 10.
 >
-> **`<n>` of 115 tests passed.** `<n>` did not apply. `<n>` could not be
+> **`<n>` of 119 tests passed.** `<n>` did not apply. `<n>` could not be
 > run: `<ids and one-line reasons>`.
 >
 > The tests covered: who can reach the hub and what they see without

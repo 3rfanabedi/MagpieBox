@@ -118,6 +118,30 @@ commit the new public key as `packaging/release-signing-key.pub`, point
 A hub that is further behind upgrades to the handover release first
 (`sudo mbctl upgrade --version <handover version>`).
 
+## Rebuilding a release to check it
+
+A release can be rebuilt byte for byte from its tag. The binaries depend
+only on the source, `Cargo.lock`, the Rust version in `rust-toolchain.toml`
+and two build-time settings, so set those the same way:
+
+```sh
+git checkout v<version>
+MB_RELEASE_SERVER=<the release server the release was built for> \
+  cargo build --release --locked -p mb-hub -p mbctl -p mb-agent
+sha256sum target/release/mb-hub target/release/mbctl target/release/mb-agent
+```
+
+- `MB_RELEASE_SERVER` is built into `install.sh`, `mbctl upgrade` and the
+  hub's update check. It is in the release's `install.sh`
+  (`RELEASE_SERVER=`).
+- `MB_RELEASE_KEY` is set only for a handover release (`--next-key`).
+
+The web UI is built in with fixed file times (rust-embed's
+`deterministic-timestamps`), so the time a file was checked out does not
+change the binary. Compare the results with the binaries in the release
+tarball; restic is upstream's own release binary, checked against restic's
+`SHA256SUMS`.
+
 ## GitHub Actions
 
 The workflows in `.github/workflows` run only when started by hand

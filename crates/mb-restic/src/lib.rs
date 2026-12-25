@@ -888,7 +888,9 @@ impl Restic {
         let mut cmd = self.cmd(repo, lock);
         let mut t = OsString::from("--target=");
         t.push(target);
-        cmd.arg("restore").arg(t);
+        // --sparse: holes stay holes, so a large sparse file cannot fill the
+        // target (finding F-013).
+        cmd.arg("restore").arg("--sparse").arg(t);
         for p in include {
             cmd.arg(format!("--include={p}"));
         }

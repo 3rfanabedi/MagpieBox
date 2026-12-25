@@ -182,11 +182,13 @@ pub async fn vault_lock(
 
 pub async fn list_channels(
     State(state): State<Arc<AppState>>,
-    ApiAuth(_p): ApiAuth,
+    ApiAuth(p): ApiAuth,
 ) -> HubResult<Json<Vec<notify::Channel>>> {
-    Ok(Json(
-        state.db.call(|c| Ok(notify::list_channels(c)?)).await?,
-    ))
+    let all = state.db.call(|c| Ok(notify::list_channels(c)?)).await?;
+    if p.caller.role.allows(Permission::ManageNotifications) {
+        return Ok(Json(all));
+    }
+    Ok(Json(all.into_iter().map(notify::for_readers).collect()))
 }
 
 #[derive(Debug, Deserialize)]
@@ -589,14 +591,18 @@ pub async fn delete_route(
 
 pub async fn list_deliveries(
     State(state): State<Arc<AppState>>,
-    ApiAuth(_p): ApiAuth,
+    ApiAuth(p): ApiAuth,
 ) -> HubResult<Json<Vec<notify::Delivery>>> {
-    Ok(Json(
-        state
-            .db
-            .call(|c| Ok(notify::list_deliveries(c, 200)?))
-            .await?,
-    ))
+    let mut all = state
+        .db
+        .call(|c| Ok(notify::list_deliveries(c, 200)?))
+        .await?;
+    if !p.caller.role.allows(Permission::ManageNotifications) {
+        for d in &mut all {
+            d.last_error = d.last_error.as_deref().map(notify::scrub_urls);
+        }
+    }
+    Ok(Json(all))
 }
 
 pub async fn list_users(
@@ -736,12 +742,6 @@ pub async fn totp_confirm(
 
 #[allow(missing_debug_implementations)]
 #[derive(Deserialize)]
-pub struct PasswordConfirm {
-    password: String,
-}
-
-#[allow(missing_debug_implementations)]
-#[derive(Deserialize)]
 pub struct KitRequest {
     password: String,
     code: String,
@@ -758,12 +758,21 @@ pub async fn recovery_kit(
     Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(kit)))
 }
 
+#[allow(missing_debug_implementations)]
+#[derive(Deserialize)]
+pub struct TotpDisable {
+    password: String,
+    /// A current code from the authenticator app (F-009).
+    #[serde(default)]
+    code: String,
+}
+
 pub async fn totp_disable(
     State(state): State<Arc<AppState>>,
     ApiAuth(p): ApiAuth,
-    Json(req): Json<PasswordConfirm>,
+    Json(req): Json<TotpDisable>,
 ) -> HubResult<StatusCode> {
-    service::totp_disable(&state, &p.caller, &req.password).await?;
+    service::totp_disable(&state, &p.caller, &req.password, &req.code).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

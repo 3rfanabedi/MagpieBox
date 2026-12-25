@@ -45,8 +45,8 @@ cd "$(dirname "$0")/.."
 [ -f release.local.conf ] && . ./release.local.conf
 RELEASE_DIR=${RELEASE_DIR:-/srv/magpiebox-releases}
 RELEASE_KEY_FILE=${RELEASE_KEY_FILE:-/root/magpiebox-release-key}
-RESTIC_VERSION=0.18.0
-RESTIC_SHA256_amd64=98f6dd8bf5b59058d04bfd8dab58e196cc2a680666ccee90275a3b722374438e
+RESTIC_VERSION=0.20.0
+RESTIC_SHA256_amd64=0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7
 DEBIAN_ISO=debian-13.7.0-amd64-netinst.iso
 DEBIAN_ISO_SHA512=ef04d0276850d70e4aaec0b55003628660e9631b26e35215a70ab3c8c707294a4b12731bc73c75a932902f703a7c278310ca99df28d6b36fb06d5618d8d0f678
 
@@ -107,6 +107,13 @@ if [ -n "$NEXT_KEY" ]; then
   # The programs of this release trust the next key; the release itself is
   # signed with the current one.
   export MB_RELEASE_KEY="$next"
+fi
+
+# No release with a known advisory in its Rust dependencies (finding F-012).
+if [ "$TEST" -eq 0 ]; then
+  command -v cargo-deny >/dev/null || die "cargo-deny is needed to check advisories: cargo install --locked cargo-deny"
+  say "Checking dependencies against the RustSec advisories"
+  cargo deny check advisories || die "dependencies have known advisories: run cargo update (see the list above)"
 fi
 
 W=$(mktemp -d "${TMPDIR:-/var/tmp}/magpiebox-release.XXXXXX")

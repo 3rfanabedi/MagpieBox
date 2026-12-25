@@ -25,6 +25,13 @@ PASS, PART, FAIL = C["PASS"], C["PARTIAL"], C["FAIL"]
 assert PASS + PART + FAIL == N, "unexpected verdict in results.json"
 PCT = round(100 * PASS / N)
 
+def open_count(sev):
+    return sum(f["severity"] == sev and f["status"] == "open" for f in FINDINGS)
+
+
+CRIT, HIGH, MED, LOW = (open_count(s) for s in ("Critical", "High", "Medium", "Low"))
+PILL = {"Critical": "fail", "High": "fail", "Medium": "med", "Low": "low"}
+
 GREEN, AMBER, RED, TEAL, VIOLET = "#34d399", "#fbbf24", "#f87171", "#2dd4bf", "#a78bfa"
 
 # ---------- standards mapping (parsed from the runbook's standards column)
@@ -96,7 +103,7 @@ def ring_svg(size=240, cls=""):
             f'<circle cx="{cx}" cy="{cx}" r="{r}" fill="none" stroke="#7f8ea3" stroke-opacity=".18" stroke-width="{size*0.075}"/>'
             + "".join(segs) +
             f'<text x="{cx}" y="{cx-2}" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="800" '
-            f'font-size="{size*0.155}" fill="currentColor">{PASS}/{N}</text>'
+            f'font-size="{size*0.135}" fill="currentColor">{PASS}/{N}</text>'
             f'<text x="{cx}" y="{cx+size*0.1}" text-anchor="middle" font-family="system-ui,sans-serif" '
             f'font-size="{size*0.058}" fill="currentColor" opacity=".7">tests passed · {PCT}%</text></svg>')
 
@@ -142,44 +149,64 @@ def licence_svg():
             f'<text y="-4" text-anchor="middle" fill="#fde68a" font-size="30" font-weight="700" font-family="system-ui,sans-serif">{PASS}</text>'
             f'<text y="18" text-anchor="middle" fill="#fde68a" font-size="10" font-family="system-ui,sans-serif">of {N} passed</text></g>'
             f'<g font-family="system-ui,sans-serif" font-size="14" fill="#e2e8f0">'
-            f'<text x="60" y="262">0 critical</text><text x="60" y="284">0 high</text>'
-            f'<text x="590" y="262">{sum(f["severity"]=="Medium" and f["status"]=="open" for f in FINDINGS)} medium · {sum(f["severity"]=="Low" and f["status"]=="open" for f in FINDINGS)} low open</text>'
+            f'<text x="60" y="262">{CRIT} critical open</text><text x="60" y="284">{HIGH} high open</text>'
+            f'<text x="590" y="262">{MED} medium · {LOW} low open</text>'
             f'<text x="590" y="284">{PART} partial · {FAIL} failed</text></g>'
             f'<text x="380" y="372" text-anchor="middle" fill="#94a3b8" font-size="13" font-family="system-ui,sans-serif">Assessed {E(DATE)} · AI-assisted self-assessment · not an independent third-party certification</text>'
             f'<text x="380" y="404" text-anchor="middle" fill="#64748b" font-size="12" font-family="system-ui,sans-serif">Valid for this version only · evidence: docs/security/assessment</text></svg>')
+
+
+def on_card(svg, pad=16, ink="#1e293b"):
+    """An image file on its own light panel with dark text: GitHub shows
+    the Markdown on white or on near-black, and a picture with
+    transparent background and one text colour is unreadable on one of
+    them."""
+    import re
+    m = re.search(r'viewBox="([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+)"', svg)
+    x, y, w, h = (float(v) for v in m.groups())
+    box = f'viewBox="{x-pad:g} {y-pad:g} {w+2*pad:g} {h+2*pad:g}"'
+    svg = svg[:m.start()] + box + svg[m.end():]
+    head = svg.index(">") + 1
+    panel = (f'<rect x="{x-pad:g}" y="{y-pad:g}" width="{w+2*pad:g}" height="{h+2*pad:g}" '
+             f'rx="14" fill="#f8fafc" stroke="#cbd5e1"/>')
+    return (svg[:head] + panel + svg[head:]).replace("currentColor", ink)
 
 
 # ---------- write SVG assets
 assets = ROOT / "docs/security/assets"
 assets.mkdir(parents=True, exist_ok=True)
 (assets / "badge.svg").write_text(badge_svg())
-(assets / "score-ring.svg").write_text(ring_svg(280).replace("currentColor", "#e2e8f0"))
-(assets / "areas.svg").write_text(areas_svg().replace("currentColor", "#94a3b8"))
+(assets / "score-ring.svg").write_text(on_card(ring_svg(280), pad=12))
+(assets / "areas.svg").write_text(on_card(areas_svg(), pad=20))
 (assets / "licence.svg").write_text(licence_svg())
 
 # ---------- content used by the HTML and the markdown
 GUARANTEES = [
-    ("Every connection is encrypted", "TLS 1.2/1.3 only. Agents and linked hubs are pinned to one public key: an on-path attacker with a different key was refused at the handshake."),
-    ("No secret stored in the clear", "A sweep of the real 311,345-row catalogue found zero cleartext secrets. Passwords and tokens are Argon2id-hashed; vault contents are XChaCha20-Poly1305 encrypted."),
+    ("Every connection is encrypted and pinned", "TLS 1.2/1.3 only. With traffic redirected to an imposter whose certificate the machine's own trust store accepted, the agent and the install command both refused it and sent nothing."),
+    ("No secret stored in the clear", "21 known secrets were searched for in a full dump of the hub database, its write-ahead log, the journal, process environments and command lines: none was found in the clear. Passwords and tokens are hashed; vault contents are XChaCha20-Poly1305 encrypted."),
     ("Backups are encrypted", "Repositories refuse a wrong password; pack contents and file names are opaque. A stolen disk reveals nothing."),
-    ("Least privilege, server-side", "Operator and viewer roles got 403 on every admin and restore action across the whole route matrix."),
-    ("Ransomware-resistant by design", "The agent write path is append-only: a compromised machine can add backups but cannot delete or overwrite an existing one."),
-    ("Tampering is caught", "One corrupted byte in a backup pack made verification fail and quarantined the storage."),
-    ("Hostile input is contained", "No SQL or command injection, no path traversal, no stored XSS (tested in a real browser), CSRF not exploitable, 5 MB input cap."),
-    ("Hardened sign-in", "Per-address lockout that ignores spoofed headers, equalised timing against user enumeration, single-use TOTP codes."),
-    ("A hacked service cannot take the host", "Code running inside the hub cannot load kernel modules, remount the system, touch the system disk or reach other processes: disk work is done by a small helper that checks every request."),
-    ("Stays up under pressure", "150 held slow connections did not stop the hub from answering; costly unauthenticated work is rate-limited."),
-    ("Reasonable supply chain", "Signed releases checked by the installer, no known-vulnerable dependency, commit-pinned CI, and two independent release builds produced the identical binary."),
+    ("Least privilege on every action", "Operator and viewer got 403 on every admin and restore action across the whole route matrix, and object ids of other users' items gave the same answer as random ones."),
+    ("Ransomware-resistant by design", "The agent write path is append-only: with a source machine's own certificate, deleting or overwriting a snapshot was refused."),
+    ("Tampering is caught", "A deleted pack stopped the next backup and quarantined the storage; one flipped byte made verification fail."),
+    ("Hostile input is contained", "No SQL injection and no shell: sqlmap found nothing; hostile backup paths and database names stayed plain data; stored XSS was not possible in a real browser; 4 minutes of random input to the parsers caused no error and no crash."),
+    ("Hardened sign-in", "Per-address lockout that ignores spoofed headers, equalised timing against user enumeration, and a wrong vault passphrase locked out after 5 tries."),
+    ("A hacked service cannot take the host", "Code running with the hub's own sandbox could not write system folders, mount, change kernel settings or create user namespaces: disk work is done by a small helper that checks every request."),
+    ("Leak-free under load", "28 backups, 8 of them cancelled mid-run, left no child process, no open file and no memory growth behind; 400 open event streams did not slow the admin."),
+    ("Safe restores", "Restores never overwrite: existing folders and databases are refused, replacing a database needs its name typed and keeps the old one."),
 ]
 ATTACKS = [
-    ("On-path attacker", "Traffic between two hubs was redirected to an imposter server. The pin refused it."),
+    ("On-path attacker", "Agent traffic was redirected to an imposter with a certificate the machine itself trusted. The pin refused it."),
     ("Compromised machine", "A stolen agent identity tried to delete backups. The append-only relay said no."),
     ("Flipped byte", "A single corrupted byte in a backup was detected and the storage quarantined."),
-    ("Replayed invitation", "A one-time enrolment token used twice was rejected the second time."),
-    ("Unlinked partner", "Removing a partner hub destroyed its access token in the same transaction."),
-    ("Escape from the service", "A script inside the hub's sandbox tried modules, PID 1, remounting / and the raw system disk. Every attempt was blocked."),
-    ("Scanner sweep", "7,234 automated templates found only the documented self-signed certificate."),
+    ("Replayed invitation", "One enrolment token sent by six agents at the same moment enrolled exactly one."),
+    ("Unlinked partner", "Removing a partner hub made both link secrets useless at once."),
+    ("Escape from the service", "A shell with the hub's sandbox tried system folders, mounts, kernel settings and user namespaces. Every attempt was blocked."),
+    ("Scanner sweep", "nuclei (all templates) and nikto found only the documented self-signed certificate."),
+    ("Connection and sign-in floods", "These did hurt: slow connections made the hub unusable while they lasted, and a burst of parallel sign-ins crashed it. Both are open high findings (F-014, F-015)."),
 ]
+NUM_WORD = {9: "Nine", 10: "Ten", 11: "Eleven", 12: "Twelve"}.get(len(GUARANTEES), str(len(GUARANTEES)))
+SEVERITY_LINE = (f"Open findings: {CRIT} critical, {HIGH} high, {MED} medium, {LOW} low (listed below)."
+                 if CRIT + HIGH + MED + LOW else "No open finding.")
 CLASS = {"PASS": "pass", "PARTIAL": "part", "FAIL": "fail"}
 
 # ---------- the web report
@@ -209,7 +236,7 @@ other_chips = "".join(f'<span class="chip">{E(k)} · {len(uniq(v))}</span>' for 
 g_cards = "".join(f'<div class="card"><i>{i+1}</i><h3>{E(t)}</h3><p>{E(d)}</p></div>' for i, (t, d) in enumerate(GUARANTEES))
 a_cards = "".join(f'<div class="card atk"><h3>{E(t)}</h3><p>{E(d)}</p></div>' for t, d in ATTACKS)
 f_rows = "".join(
-    f'<tr><td>{E(f["id"])}</td><td>{E(f["title"])}</td><td><span class="pill {"med" if f["severity"]=="Medium" else "low" if f["severity"]=="Low" else "info"}">{E(f["severity"])}</span></td><td>{E(f["cvss"])}</td><td>{E(f["status"])}</td></tr>'
+    f'<tr><td>{E(f["id"])}</td><td>{E(f["title"])}</td><td><span class="pill {PILL.get(f["severity"], "info")}">{E(f["severity"])}</span></td><td>{E(f["cvss"])}</td><td>{E(f["status"])}</td></tr>'
     for f in FINDINGS)
 open_rows = "".join(
     f'<tr><td>{E(t["id"])}</td><td>{E(t["title"])}</td><td><span class="pill {CLASS[t["verdict"]]}">{t["verdict"]}</span></td></tr>'
@@ -260,10 +287,10 @@ footer{{padding:36px 0 60px;color:var(--mut);font-size:14px}}
 <p class="lead">{N} tests across {len(AREAS)} areas, from the network edge to the backup files on disk, mapped to the OWASP, NIST and CIS standards. {PASS} passed. The {FAIL+PART} that did not are listed below, in full.</p></div>
 {ring_svg(300,"ring")}</div>
 <div class="wrap"><div class="stats">
-<div class="stat"><b>{N}</b><span>tests run</span></div><div class="stat"><b>0</b><span>critical or high findings</span></div>
+<div class="stat"><b>{N}</b><span>tests run</span></div><div class="stat"><b>{CRIT+HIGH}</b><span>critical or high findings open</span></div>
 <div class="stat"><b>{len(AREAS)}</b><span>areas, hub to backup files</span></div><div class="stat"><b>{len(asvs)}</b><span>ASVS chapters touched</span></div></div></div></header>
 <main class="wrap">
-<section><h2>What held under attack</h2><p class="sub">Eleven guarantees, each proven by a test rather than assumed.</p><div class="grid">{g_cards}</div></section>
+<section><h2>What held under attack</h2><p class="sub">{NUM_WORD} guarantees, each proven by a test rather than assumed.</p><div class="grid">{g_cards}</div></section>
 <section><h2>The attacks we ran</h2><p class="sub">Run against throwaway hubs. The working system was only read, never attacked.</p><div class="grid">{a_cards}</div></section>
 <section><h2>Results by area</h2><p class="sub"><span class="pill pass">pass</span> <span class="pill part">partial</span> <span class="pill fail">fail</span></p><div class="panel">{area_rows}</div></section>
 <section><h2>Standards coverage</h2><p class="sub">Each test names the control it checks. This shows how many tests map to each. It is evidence mapped to the standards, not a claim of full certification.</p>
@@ -272,7 +299,7 @@ footer{{padding:36px 0 60px;color:var(--mut);font-size:14px}}
 <section><h2>Findings and open items</h2><p class="sub">Nothing is hidden. Every non-pass result is below.</p>
 <div class="panel"><table><tr><th>ID</th><th>Finding</th><th>Severity</th><th>CVSS</th><th>Status</th></tr>{f_rows}</table></div><br>
 <div class="panel"><table><tr><th>Test</th><th>What</th><th>Result</th></tr>{open_rows}</table></div><br>
-<div class="note"><b>Honest limits.</b> Releases are signed, but the Windows installer is not Authenticode-signed yet. The hub runs as root (to read and restore files of every owner) but without mount rights or device access. This was an AI-assisted self-assessment, not an independent third-party audit, and it applies to version {E(VERSION)} only.</div></section>
+<div class="note"><b>Honest limits.</b> {E(SEVERITY_LINE)} Releases are signed, but the Windows installer is not Authenticode-signed yet. The hub runs as root (to read and restore files of every owner) but without mount rights or device access. This was an AI-assisted self-assessment, not an independent third-party audit, and it applies to version {E(VERSION)} only.</div></section>
 <section><h2>The licence</h2><p class="sub">A shareable statement for this version. Template for future releases: <code>docs/security/assessment/ASSURANCE-LICENSE-TEMPLATE.md</code></p><div class="lic">{licence_svg()}</div></section>
 </main><footer><div class="wrap">Generated from <code>docs/security/assessment/results.json</code> by <code>scripts/gen-security-report.py</code>. Method, runbook and findings: <code>docs/security/assessment/</code>.</div></footer></body></html>"""
 out = ROOT / "docs/security/assurance"
@@ -280,6 +307,16 @@ out.mkdir(parents=True, exist_ok=True)
 (out / "index.html").write_text(PAGE)
 
 # ---------- root results file
+# GitHub shows Markdown, not HTML files: the Markdown carries everything
+# the web report says, the pictures as SVG files.
+def md_guarantees():
+    return "\n".join(f"{i}. **{t}.** {d}" for i, (t, d) in enumerate(GUARANTEES, 1))
+
+
+def md_attacks():
+    return "\n".join(f"| {t} | {d} |" for t, d in ATTACKS)
+
+
 def md_table_areas():
     rows = ["| Area | Tests | Pass | Partial | Fail |", "|---|---:|---:|---:|---:|"]
     for a, name in AREAS.items():
@@ -312,14 +349,28 @@ def md_api():
 
 MD = f"""# Security assurance results — {PRODUCT} {VERSION}
 
-[![security assessment]({'docs/security/assets/badge.svg'})](docs/security/assurance/index.html)
+![security assessment](docs/security/assets/badge.svg)
 
 **{PASS} of {N} security tests passed** ({PCT}%). {FAIL} failed and {PART} are partial; each is listed below with the reason.
-No critical or high finding. Assessed {DATE}.
+{SEVERITY_LINE} Assessed {DATE}.
 
 <p align="center"><img src="docs/security/assets/score-ring.svg" width="260" alt="{PASS} of {N} tests passed"></p>
 
-> **What this is.** An AI-assisted self-assessment run against throwaway hubs, agents and a linked second site, with read-only access to the working system. It is evidence mapped to the standards below. It is **not** an independent third-party audit or a certification, and it applies to version {VERSION} only. **Web version with graphics:** [`docs/security/assurance/index.html`](docs/security/assurance/index.html).
+> **What this is.** An AI-assisted self-assessment run against throwaway hubs, agents and a linked second site, with read-only access to the working system. It is evidence mapped to the standards below. It is **not** an independent third-party audit or a certification, and it applies to version {VERSION} only. A one-page web version for printing or a website is in `docs/security/assurance/index.html` (download it and open it in a browser).
+
+## What held under attack
+
+{NUM_WORD} guarantees, each proven by a test rather than assumed.
+
+{md_guarantees()}
+
+## The attacks we ran
+
+Run against throwaway hubs. The working system was only read, never attacked.
+
+| Attack | What happened |
+|---|---|
+{md_attacks()}
 
 ## Standards the tests map to
 
@@ -333,6 +384,8 @@ No critical or high finding. Assessed {DATE}.
 | CVSS 3.1 | Scoring findings | all findings |
 
 ## Results by area
+
+<p align="center"><img src="docs/security/assets/areas.svg" width="720" alt="Tests passed by area"></p>
 
 {md_table_areas()}
 
@@ -355,7 +408,7 @@ No critical or high finding. Assessed {DATE}.
 """ + "\n".join(f"| {f['id']} | {f['title']} | {f['severity']} {f['cvss'] if f['cvss']!='-' else ''} | {f['status']} |" for f in FINDINGS) + f"""
 
 Details and fixes: [`docs/security/assessment/findings/`](docs/security/assessment/findings/).
-Releases are signed (key fingerprint in the README). The Windows installer is not Authenticode-signed yet. The hub runs as root (to read and restore files of every owner) but without mount rights or device access.
+{SEVERITY_LINE} Releases are signed (key fingerprint in the README). The Windows installer is not Authenticode-signed yet. The hub runs as root (to read and restore files of every owner) but without mount rights or device access.
 
 ## The licence for this version
 

@@ -168,12 +168,20 @@ pub fn build_with_backend(cfg: Config, kdf: KdfParams, backend: mb_disk::Backend
     } else {
         None
     };
+    // Only ever switched on: one hub per process in production, and tests
+    // that run several hubs at once must not switch it back and forth.
+    if cfg.security.allow_internal_targets {
+        mb_notify::outbound::allow_internal_targets(true);
+    }
     let window = Duration::from_secs(15 * 60);
     let state = Arc::new(AppState {
         login_limiter: RateLimiter::new(cfg.security.max_failed_logins, window),
         user_limiter: RateLimiter::new(cfg.security.max_failed_logins.saturating_mul(5), window),
         refusal_log: RateLimiter::new(1, window),
         unlock_limiter: RateLimiter::new(5, window),
+        hash_slots: Arc::new(tokio::sync::Semaphore::new(
+            crate::service::hash_slot_count(),
+        )),
         cfg,
         db,
         vault,

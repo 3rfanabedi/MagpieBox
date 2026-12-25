@@ -12,7 +12,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{any, get, post},
 };
-use hyper_util::rt::{TokioExecutor, TokioIo};
+use hyper_util::rt::TokioIo;
 use mb_proto::agent::{
     EnrollRequest, JobResult, LogLine, Poll, Progress, RENEW_HEADER, RenewRequest, RenewResponse,
 };
@@ -90,38 +90,60 @@ pub async fn serve(
     let acceptor = TlsAcceptor::from(ca.tls.clone());
     let app = router(state.clone());
     tracing::info!(listen = %listener.local_addr()?, url = %super::public_url(&state), "agent port listening");
+    let limits = crate::netguard::ConnLimits::new(
+        crate::netguard::MAX_TOTAL,
+        crate::netguard::MAX_PER_ADDRESS,
+    );
+    let mut errors = crate::netguard::AcceptErrors::default();
     tokio::pin!(shutdown);
     loop {
         let (tcp, addr) = tokio::select! {
             r = listener.accept() => match r {
                 Ok(v) => v,
-                Err(e) => { tracing::warn!(error = %e, "agent port accept failed"); continue; }
+                Err(e) => { errors.failed("agent", &e).await; continue; }
             },
             _ = &mut shutdown => return Ok(()),
         };
+        // Over the limit: close at once, so the file is free again (F-014).
+        let Some(ticket) = limits.admit(addr.ip(), false) else {
+            tracing::debug!(%addr, "agent connection refused: too many open");
+            continue;
+        };
         let (app, acceptor) = (app.clone(), acceptor.clone());
         tokio::spawn(async move {
-            let tls = match acceptor.accept(tcp).await {
-                Ok(t) => t,
-                Err(e) => {
-                    tracing::debug!(%addr, error = %e, "agent TLS handshake failed");
-                    return;
-                }
+            let _ticket = ticket;
+            let first = Arc::new(tokio::sync::Notify::new());
+            let seen = first.clone();
+            let work = async move {
+                let tls = match acceptor.accept(tcp).await {
+                    Ok(t) => t,
+                    Err(e) => {
+                        tracing::debug!(%addr, error = %e, "agent TLS handshake failed");
+                        return;
+                    }
+                };
+                let fingerprint = tls
+                    .get_ref()
+                    .1
+                    .peer_certificates()
+                    .and_then(|c| c.first())
+                    .map(|c| util::sha256_hex(c));
+                let peer = Peer { fingerprint, addr };
+                let svc = hyper::service::service_fn(move |mut req: hyper::Request<_>| {
+                    seen.notify_one();
+                    req.extensions_mut().insert(peer.clone());
+                    app.clone().oneshot(req)
+                });
+                let _ = crate::netguard::builder()
+                    .serve_connection(TokioIo::new(tls), svc)
+                    .await;
             };
-            let fingerprint = tls
-                .get_ref()
-                .1
-                .peer_certificates()
-                .and_then(|c| c.first())
-                .map(|c| util::sha256_hex(c));
-            let peer = Peer { fingerprint, addr };
-            let svc = hyper::service::service_fn(move |mut req: hyper::Request<_>| {
-                req.extensions_mut().insert(peer.clone());
-                app.clone().oneshot(req)
-            });
-            let _ = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new())
-                .serve_connection(TokioIo::new(tls), svc)
-                .await;
+            if crate::netguard::until_first_request(first, work)
+                .await
+                .is_none()
+            {
+                tracing::debug!(%addr, "agent connection closed: no request in time");
+            }
         });
     }
 }

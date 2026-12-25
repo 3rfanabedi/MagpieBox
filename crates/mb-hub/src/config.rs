@@ -301,6 +301,12 @@ pub struct SecurityConfig {
     pub max_failed_logins: u32,
     /// Require every admin to enable TOTP before they can do anything else.
     pub require_totp_for_admins: bool,
+    /// Let webhooks, push services, the OTLP collector and the heartbeat
+    /// monitor point at this machine (127.0.0.1, ::1) or a link-local
+    /// address (169.254.x.x, where cloud metadata services live). Off by
+    /// default so a web session cannot reach those (finding F-011); turn it
+    /// on here when a collector or receiver runs on the hub machine itself.
+    pub allow_internal_targets: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -360,6 +366,7 @@ impl Default for SecurityConfig {
             session_max_hours: 7 * 24,
             max_failed_logins: 10,
             require_totp_for_admins: false,
+            allow_internal_targets: false,
         }
     }
 }

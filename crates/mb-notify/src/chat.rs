@@ -10,7 +10,7 @@ use serde_json::json;
 
 use crate::{
     Notification, SendError,
-    push::{answer, client},
+    push::{answer, post},
 };
 
 /// The chat formats, by channel kind.
@@ -153,7 +153,7 @@ pub async fn send(
         "google_chat" => "Google Chat",
         _ => "PagerDuty",
     };
-    answer(what, client(timeout)?.post(url).json(&b).send().await).await
+    answer(what, post(timeout, &url)?.json(&b).send().await).await
 }
 
 #[cfg(test)]

@@ -55,7 +55,14 @@ pub async fn api_get(
     ApiAuth(p): ApiAuth,
 ) -> HubResult<Json<View>> {
     p.caller.require(Permission::Read)?;
-    Ok(Json(view(&state)?))
+    let mut v = view(&state)?;
+    // The endpoint may carry a token in its path (F-008).
+    if !p.caller.role.allows(Permission::ManageNotifications)
+        && !v.settings.otlp.endpoint.is_empty()
+    {
+        v.settings.otlp.endpoint = mb_notify::outbound::redact_url(&v.settings.otlp.endpoint);
+    }
+    Ok(Json(v))
 }
 
 #[derive(Debug, Deserialize)]

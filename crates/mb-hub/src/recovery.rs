@@ -96,9 +96,13 @@ pub async fn export(
         ));
     }
     service::check_rate(state, &user.username, &caller.ip).await?;
+    let slot = service::hash_slot(state).await?;
     let (pw, hash) = (password.to_string(), user.password_hash.clone());
     let pw_ok = state
-        .blocking(move |_| Ok(crypto::verify_password(&pw, &hash)))
+        .blocking(move |_| {
+            let _slot = slot;
+            Ok(crypto::verify_password(&pw, &hash))
+        })
         .await?;
     let (u, c) = (user.clone(), code.trim().to_string());
     let step = if pw_ok {
@@ -211,7 +215,11 @@ pub async fn export(
     };
     state
         .write(move |tx| {
-            crate::users::set_totp_last_step(tx.conn, &uid, step)?;
+            // One code exports once, even when sent twice at the same
+            // moment (F-016).
+            if !crate::users::use_totp_step(tx.conn, &uid, step)? {
+                return Err(HubError::BadRequest("the password or the code is wrong".into()));
+            }
             crate::db::set_setting(tx.conn, crate::selfbackup::KIT_SETTING, &crate::util::now_str())?;
             tx.audit(
                 &actor,
@@ -234,6 +242,7 @@ pub async fn export(
             Ok(())
         })
         .await?;
+    service::rate_reset(state, &user.username, &caller.ip);
 
     Ok(Kit {
         generated_at: crate::util::rfc3339(crate::util::now()),

@@ -2004,17 +2004,45 @@ async fn restore_from(
         ),
     )
     .await;
-    let out = ctx
-        .restic
-        .restore(
-            &restic_repo,
-            snap_id,
-            target,
-            &ctx.job.include,
-            lock,
-            ctx.cancel(),
-        )
-        .await?;
+    let reserve = restore_reserve(target).await;
+    if let Some((free, need)) = reserve
+        && free < need
+    {
+        return Err(Stop::Failed(format!(
+            "only {} free at {}; a restore leaves at least {} free",
+            human_size(free),
+            target.display(),
+            human_size(need)
+        )));
+    }
+    let restore = ctx.restic.restore(
+        &restic_repo,
+        snap_id,
+        target,
+        &ctx.job.include,
+        lock,
+        ctx.cancel(),
+    );
+    tokio::pin!(restore);
+    // Stop before the target's file system is full (finding F-013):
+    // dropping the restore stops restic.
+    let out = loop {
+        tokio::select! {
+            r = &mut restore => break r?,
+            () = tokio::time::sleep(std::time::Duration::from_secs(2)), if reserve.is_some() => {
+                if let Ok((free, _)) = mb_disk::fs_space(target).await
+                    && let Some((_, need)) = reserve
+                    && free < need
+                {
+                    return Err(Stop::Failed(format!(
+                        "stopped before {} filled up (less than {} left); the files restored so far stay there",
+                        target.display(),
+                        human_size(need)
+                    )));
+                }
+            }
+        }
+    };
     Ok(Done {
         partial: false,
         summary: format!(
@@ -2025,6 +2053,13 @@ async fn restore_from(
         ),
         result: serde_json::to_value(&out).unwrap_or_default(),
     })
+}
+
+/// Free space at a restore target and what a restore leaves free there:
+/// 5 % of the file system, at most 1 GiB. `None` when it cannot be read.
+async fn restore_reserve(target: &Path) -> Option<(u64, u64)> {
+    let (free, total) = mb_disk::fs_space(target).await.ok()?;
+    Some((free, (total / 20).min(1 << 30)))
 }
 
 /// A restore goes into a new or empty directory, never over existing files,

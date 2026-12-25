@@ -36,7 +36,18 @@ proxy's address as the hub sees it (`["127.0.0.1"]` for a proxy or tunnel on
 the same machine) and restart: requests from it are then attributed to the
 address in `X-Forwarded-For`. Sign-in is refused for 15 minutes after
 `max_failed_logins` (10) wrong passwords from one address, or five times
-that for one user name from anywhere.
+that for one user name from anywhere. Every attempt counts until one
+succeeds, and checking the current password elsewhere (changing it, turning
+off two-factor, the Recovery Kit) counts the same way.
+
+**A webhook, push service, OTLP collector or heartbeat on the hub machine
+itself fails with "the address points at this machine".** Since 1.2.1 the
+hub refuses to call 127.0.0.1, ::1 and link-local addresses (169.254.x.x),
+so a web session cannot use it to reach services that only listen locally.
+If the receiver really runs on the hub machine, set
+`[security] allow_internal_targets = true` in hub.toml and restart.
+Addresses on your network (192.168.x.x, 10.x.x.x, host names) need nothing.
+Redirects are not followed: give the receiver's final address.
 
 **`mb-hub` does not start.** `journalctl -u mb-hub -n 50` shows why. The
 usual causes:

@@ -176,23 +176,25 @@ pub struct Client {
 
 impl Client {
     pub fn new(endpoint: &str, headers: Vec<(String, String)>) -> Result<Client, String> {
-        let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(15))
-            .user_agent(concat!("MagpieBox/", env!("CARGO_PKG_VERSION")))
+        let endpoint = endpoint.trim_end_matches('/').to_string();
+        endpoint_ok(&endpoint)?;
+        let http = mb_notify::outbound::client_builder(Duration::from_secs(15))
             .build()
             .map_err(|e| e.to_string())?;
         Ok(Client {
             http,
-            endpoint: endpoint.trim_end_matches('/').to_string(),
+            endpoint,
             headers,
         })
     }
 
     /// POST one body to /v1/logs, /v1/metrics or /v1/traces.
     pub async fn post(&self, signal: &str, body: &Value) -> Result<(), String> {
+        let url = format!("{}/v1/{signal}", self.endpoint);
+        mb_notify::outbound::check_url(&url)?;
         let mut rq = self
             .http
-            .post(format!("{}/v1/{signal}", self.endpoint))
+            .post(url)
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .body(serde_json::to_vec(body).map_err(|e| e.to_string())?);
         for (k, v) in &self.headers {
@@ -206,16 +208,27 @@ impl Client {
         if st.is_success() {
             return Ok(());
         }
-        let text: String = r
-            .text()
-            .await
-            .unwrap_or_default()
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(200)
-            .collect();
-        Err(format!("{signal}: the collector answered {st} {text}"))
+        // Only the status: the answer's body is not the hub's to show
+        // (viewers read the export status, F-011).
+        Err(format!("{signal}: the collector answered {st}"))
     }
+}
+
+/// An OTLP endpoint is a base address: no user name or password, query or
+/// fragment, which would let it choose the whole path the hub posts to
+/// (F-011), and no internal address unless hub.toml allows it.
+pub fn endpoint_ok(endpoint: &str) -> Result<(), String> {
+    let u = reqwest::Url::parse(endpoint)
+        .map_err(|_| "the OTLP endpoint is not a valid address".to_string())?;
+    if u.query().is_some() || u.fragment().is_some() || endpoint.contains(['?', '#']) {
+        return Err("give the OTLP endpoint without ?… or #…; put a token in a header".into());
+    }
+    if !u.username().is_empty() || u.password().is_some() {
+        return Err(
+            "give the OTLP endpoint without user:password@; put a token in a header".into(),
+        );
+    }
+    mb_notify::outbound::check_url(endpoint)
 }
 
 #[cfg(test)]

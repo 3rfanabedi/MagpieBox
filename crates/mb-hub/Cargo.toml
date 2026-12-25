@@ -20,7 +20,7 @@ base64 = "0.23.1"
 chacha20poly1305 = "0.11.0"
 clap = { version = "4.6.7", features = ["derive", "env"] }
 data-encoding = "2.11.1"
-ed25519-dalek = "2.2"
+ed25519-dalek = "3.0"
 futures-util = "0.3.34"
 getrandom = "0.4.3"
 hex = "0.4.3"
@@ -33,7 +33,7 @@ qrcode = { version = "0.14.1", default-features = false }
 rcgen = { version = "0.14.10", default-features = false, features = ["pem", "ring", "crypto", "x509-parser"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "http2", "stream"] }
 rusqlite = { version = "0.41.1", features = ["bundled"] }
-rust-embed = "8.13.0"
+rust-embed = { version = "8.13.0", features = ["deterministic-timestamps"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 rustls-platform-verifier = "0.7.1"
 rustls-webpki = { version = "0.103.16", default-features = false, features = ["alloc"] }
@@ -52,21 +52,22 @@ tower = "0.5.3"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["json", "env-filter"] }
 uuid = { version = "1.29.0", features = ["v7", "serde", "v4"] }
-mb-core = { version = "1.2.0", path = "../mb-core" }
-mb-disk = { version = "1.2.0", path = "../mb-disk" }
-mb-notify = { version = "1.2.0", path = "../mb-notify" }
-mb-planner = { version = "1.2.0", path = "../mb-planner" }
-mb-proto = { version = "1.2.0", path = "../mb-proto" }
-mb-restic = { version = "1.2.0", path = "../mb-restic" }
-mb-db = { version = "1.2.0", path = "../mb-db" }
+mb-core = { version = "1.2.1", path = "../mb-core" }
+mb-disk = { version = "1.2.1", path = "../mb-disk" }
+mb-notify = { version = "1.2.1", path = "../mb-notify" }
+mb-planner = { version = "1.2.1", path = "../mb-planner" }
+mb-proto = { version = "1.2.1", path = "../mb-proto" }
+mb-restic = { version = "1.2.1", path = "../mb-restic" }
+mb-db = { version = "1.2.1", path = "../mb-db" }
 zeroize = "1.9.1"
-nix = { version = "0.31.3", features = ["signal", "net", "process", "user"] }
+nix = { version = "0.31.3", features = ["signal", "net", "process", "user", "resource"] }
 
 [dev-dependencies]
+tokio = { version = "1.54.1", features = ["test-util"] }
 proptest = "1.9.0"
-mb-agent = { version = "1.2.0", path = "../mb-agent" }
+mb-agent = { version = "1.2.1", path = "../mb-agent" }
 x509-parser = "0.18.1"
-mb-planner = { version = "1.2.0", path = "../mb-planner" }
+mb-planner = { version = "1.2.1", path = "../mb-planner" }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls-no-provider", "cookies", "form", "http2", "stream"] }
 tempfile = "3.27.0"
 time = "0.3.55"

@@ -10,8 +10,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 OUT=${1:-dist/windows-x86_64}
-RESTIC_VERSION=0.18.0
-RESTIC_SHA256=c90cfcd577fe3d60d2529021e76bd5637bdcd19d7fa84840a40fcbbf995902de
+RESTIC_VERSION=0.20.0
+RESTIC_SHA256=bba9061c3dce081701ab353ec8cb73a78be73b71a538aad560f2d1067602b7fe
 
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 cargo build --release --locked -p mb-agent --target x86_64-pc-windows-gnu

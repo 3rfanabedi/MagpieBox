@@ -317,16 +317,21 @@ pub async fn totp_submit(
     let Via::Session { token_hash, .. } = p.via.clone() else {
         return Redirect::to("/login").into_response();
     };
+    let ua = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok());
     match service::login_totp(
         &state,
         token_hash,
         p.caller.user.clone(),
         &f.code,
         &p.caller.ip,
+        ua,
     )
     .await
     {
-        Ok(()) => Redirect::to("/").into_response(),
+        // A new session id once the code is accepted (F-007).
+        Ok(cookie) => with_cookie(set_session_cookie(&state, &cookie), "/"),
         Err(HubError::Unauthorized) => err_to(
             "/login/totp",
             &HubError::BadRequest("that code is not valid".into()),

@@ -436,3 +436,39 @@ async fn stale_locks_from_a_killed_run_are_cleared() {
     assert_eq!(n as usize, text.lines().count());
     assert!(text.contains("\"name\":\"a.txt\""), "{text}");
 }
+
+/// F-013: a large sparse file comes back sparse, not written out in full.
+#[cfg(unix)]
+#[tokio::test]
+async fn restore_keeps_sparse_files_sparse() {
+    use std::os::unix::fs::MetadataExt;
+    let Some(e) = env().await else { return };
+    let src = e.root.join("src");
+    let f = std::fs::File::create(src.join("docs/sparse.img")).unwrap();
+    f.set_len(256 << 20).unwrap();
+    drop(f);
+    let r = repo(&e.root, "sparse", "pw-sparse");
+    e.restic.init(&r).await.unwrap();
+    let out = e
+        .restic
+        .backup(&r, &spec(&e.root), &mut |_| {}, None)
+        .await
+        .unwrap();
+    let target = e.root.join("restored");
+    e.restic
+        .restore(&r, &out.snapshot_id, &target, &[], Lock::None, None)
+        .await
+        .unwrap();
+    let m = std::fs::metadata(
+        target
+            .join(src.strip_prefix("/").unwrap())
+            .join("docs/sparse.img"),
+    )
+    .unwrap();
+    assert_eq!(m.len(), 256 << 20);
+    assert!(
+        m.blocks() * 512 < 8 << 20,
+        "restored file uses {} bytes on disk",
+        m.blocks() * 512
+    );
+}

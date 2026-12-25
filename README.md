@@ -5,7 +5,7 @@
 <p align="center"><b>Backups you can actually trust: encrypted, verified, and kept offline where ransomware can't reach them.</b></p>
 
 <p align="center">
-<a href="docs/security/assurance/index.html"><img src="docs/security/assets/badge.svg" alt="security assessment"></a>
+<a href="SECURITY-ASSURANCE.md"><img src="docs/security/assets/badge.svg" alt="security assessment"></a>
 &nbsp;Version 1.2.0 · Free and open source (AGPL-3.0) · Debian 13 / Ubuntu 24.04 · amd64 (arm64 from source)
 </p>
 
@@ -144,16 +144,16 @@ Full guide: [docs/guide/install.md](docs/guide/install.md).
 
 ## Security you can check
 
-[![security assessment](docs/security/assets/badge.svg)](docs/security/assurance/index.html)
+[![security assessment](docs/security/assets/badge.svg)](SECURITY-ASSURANCE.md)
 
-MagpieBox went through **115 security tests across 19 areas**, mapped to
+MagpieBox went through **119 security tests across 20 areas**, mapped to
 OWASP ASVS 4.0.3, the OWASP Web Security Testing Guide, the OWASP API
 Security Top 10, NIST SP 800-115 and the CIS Debian benchmark. Version
-0.9.0: **114 passed, 1 partial, none failed, no critical or high finding.**
-Every result, including the one that did not fully pass, is published.
+1.2.0: **94 passed, 12 partial, 13 failed.** The failures are written up
+as 10 open findings (2 high, 6 medium, 2 low; none critical) with fixes
+suggested. Every result is published, including the ones that did not pass.
 
-- Results by standard and area: [`SECURITY-ASSURANCE.md`](SECURITY-ASSURANCE.md)
-- Web report: [`docs/security/assurance/index.html`](docs/security/assurance/index.html)
+- The full report, by standard and area: [`SECURITY-ASSURANCE.md`](SECURITY-ASSURANCE.md)
 - Method, runbook and findings: [`docs/security/assessment/`](docs/security/assessment/)
 
 This is an AI-assisted self-assessment, not an independent audit or a

@@ -1775,6 +1775,37 @@ async fn agent_enrols_backs_up_files_and_a_command_and_is_revoked() {
         .is_err(),
         "a token works once"
     );
+    // DOS-04: wrong tokens are limited per address (two were used above);
+    // after five, even a good token from there waits.
+    for _ in 0..3 {
+        assert!(
+            mb_agent::enroll(
+                &hub.root.join("agent3"),
+                &url,
+                mb_agent::CaSource::File(&ca),
+                "mba_wrong",
+                &restic
+            )
+            .await
+            .is_err()
+        );
+    }
+    let (_, tok2) = hub
+        .post("/api/v1/agents/tokens", json!({ "name": "web-2" }))
+        .await;
+    let limited = mb_agent::enroll(
+        &hub.root.join("agent3"),
+        &url,
+        mb_agent::CaSource::File(&ca),
+        tok2["token"].as_str().unwrap(),
+        &restic,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        format!("{limited:#}").contains("429") || format!("{limited:#}").to_lowercase().contains("too many"),
+        "{limited:#}"
+    );
     use std::os::unix::fs::PermissionsExt;
     let mode = std::fs::metadata(adir.join("client.pem"))
         .unwrap()

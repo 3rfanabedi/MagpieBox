@@ -20,7 +20,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  RESTIC_VERSION: 0.18.0
+  RESTIC_VERSION: 0.20.0
 
 jobs:
   staging:
@@ -47,11 +47,11 @@ jobs:
           - platform: x86_64
             arch: amd64
             runner: ubuntu-24.04
-            restic_sha256: 98f6dd8bf5b59058d04bfd8dab58e196cc2a680666ccee90275a3b722374438e
+            restic_sha256: 0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7
           - platform: aarch64
             arch: arm64
             runner: ubuntu-24.04-arm
-            restic_sha256: ce18179c25dc5f2e33e3c233ba1e580f9de1a4566d2977e8d9600210363ec209
+            restic_sha256: 1188daded239bccb5952a01d2ad33e77a0d3dc34f9d9fc1e7fdda618d44938ef
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

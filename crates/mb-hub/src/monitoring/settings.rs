@@ -168,6 +168,7 @@ impl Settings {
             {
                 return Err("give the OTLP endpoint without /v1/… (the hub adds it)".into());
             }
+            super::otlp::endpoint_ok(&o.endpoint)?;
         }
         if !(10..=3600).contains(&o.interval_seconds) {
             return Err("send metrics every 10 to 3600 seconds".into());
@@ -251,6 +252,15 @@ mod tests {
         assert!(s.validate().is_err());
         s.otlp.endpoint = "otel.lan".into();
         assert!(s.validate().is_err());
+        // F-011: no query, fragment or credentials in the base address.
+        for bad in [
+            "http://otel.lan:4318/secret/page?x=",
+            "http://otel.lan:4318#x",
+            "http://u:p@otel.lan:4318",
+        ] {
+            s.otlp.endpoint = bad.into();
+            assert!(s.validate().is_err(), "{bad}");
+        }
         let mut y = Settings::default();
         y.syslog.enabled = true;
         y.syslog.host = "log.lan".into();

@@ -33,6 +33,10 @@ pub struct AppState {
     /// "Refused" audit entries: one per address and window.
     pub refusal_log: RateLimiter,
     pub unlock_limiter: RateLimiter,
+    /// Password hashes running at once: each Argon2id check takes 64 MiB,
+    /// so a flood of sign-ins must wait here instead of filling memory
+    /// (F-015). See [`crate::service::hash_slot`].
+    pub hash_slots: Arc<tokio::sync::Semaphore>,
     pub started: Instant,
     /// SHA-256 of the hub CA certificate when TLS is auto-managed.
     pub ca_fingerprint: Option<String>,

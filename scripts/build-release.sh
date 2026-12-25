@@ -17,7 +17,7 @@ BINS=$(cd "${1:?BINS folder}" && pwd)
 OUT=${2:?OUT folder}
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
-RESTIC_VERSION=0.18.0
+RESTIC_VERSION=0.20.0
 
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 TMP=$(mktemp -d)

@@ -413,6 +413,13 @@ pub async fn enroll(
         .agent_ca
         .as_ref()
         .ok_or_else(|| HubError::Conflict("agents are turned off".into()))?;
+    // Wrong tokens are counted per address (five per 15 minutes, like vault
+    // unlocks), and the warning is written once per address and window, so
+    // guessing can neither go fast nor fill the journal (DOS-04).
+    let key = format!("enrol:{ip}");
+    if !state.unlock_limiter.allowed(&key) {
+        return Err(HubError::RateLimited);
+    }
     let hash = util::sha256(req.token.trim().as_bytes());
     let found: Option<(String, String, String)> = {
         let h = hash.clone();
@@ -429,7 +436,11 @@ pub async fn enroll(
             .await?
     };
     let Some((token_id, name, created_by)) = found else {
-        tracing::warn!(%ip, "agent enrolment with an unknown, used or expired token");
+        state.unlock_limiter.record_failure(&key);
+        if state.refusal_log.allowed(&key) {
+            state.refusal_log.record_failure(&key);
+            tracing::warn!(%ip, "agent enrolment with an unknown, used or expired token (further ones from this address in the next 15 minutes are not logged)");
+        }
         return Err(HubError::Unauthorized);
     };
     let agent_id = util::new_id();

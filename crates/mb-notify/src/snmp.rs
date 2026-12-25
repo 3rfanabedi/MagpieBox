@@ -78,6 +78,9 @@ fn word_ok(s: &str) -> bool {
 /// Check the settings and secret together; tidies them.
 pub fn validate(s: &mut SnmpTrapSettings, secret: &SnmpSecret) -> Result<(), String> {
     s.target = s.target.trim().to_string();
+    if !target_ok(&s.target) {
+        return Err("the receiver must be a host name or address, optionally with :port".into());
+    }
     if s.target.is_empty()
         || s.target.len() > 255
         || !s
@@ -187,6 +190,12 @@ fn conf(s: &SnmpTrapSettings, secret: &SnmpSecret, dir: &Path) -> String {
     c
 }
 
+/// A receiver never starts with `-`: snmptrap would read it as one of its
+/// own options (finding F-010; `-Dall` turned on its debug output).
+fn target_ok(t: &str) -> bool {
+    !t.is_empty() && !t.starts_with('-')
+}
+
 /// Trap varbinds from the MagpieBox MIB (MAGPIEBOX-MIB::mbEvent…).
 pub fn args(s: &SnmpTrapSettings, n: &Notification) -> Vec<String> {
     let b = s
@@ -265,6 +274,12 @@ pub async fn send(
         f.write_all(conf(s, secret, &dir).as_bytes())
             .map_err(|e| SendError::retryable(format!("snmp.conf: {e}")))?;
         drop(f);
+        // Settings saved before 1.2.1 were not checked for this.
+        if !target_ok(&s.target) {
+            return Err(SendError::permanent(
+                "the SNMP receiver is not a valid host name",
+            ));
+        }
         let out = tokio::time::timeout(
             timeout,
             tokio::process::Command::new(&tool)
@@ -284,10 +299,14 @@ pub async fn send(
         if out.status.success() {
             Ok(())
         } else {
+            // The first line only: that is snmptrap's message.
             let err: String = String::from_utf8_lossy(&out.stderr)
+                .lines()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("")
                 .chars()
-                .filter(|c| !c.is_control() || *c == ' ')
-                .take(300)
+                .filter(|c| !c.is_control())
+                .take(200)
                 .collect();
             // An inform nobody acknowledged: try again later.
             Err(SendError::retryable(format!(
@@ -354,6 +373,10 @@ mod tests {
         let mut bad = s.clone();
         bad.target = "host; rm -rf /".into();
         assert!(validate(&mut bad, &sec).is_err());
+        for opt in ["-Dall", "-Ddefault_store", " -v"] {
+            bad.target = opt.into();
+            assert!(validate(&mut bad, &sec).is_err(), "{opt}");
+        }
         let mut short = s.clone();
         assert!(
             validate(

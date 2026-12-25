@@ -44,6 +44,11 @@ session_max_hours = 168
 max_failed_logins = 10
 # Force every admin to enable TOTP before using the UI.
 require_totp_for_admins = false
+# Webhooks, push services, the OTLP collector and the heartbeat monitor may
+# not point at this machine (127.0.0.1, ::1) or a link-local address
+# (169.254.x.x, cloud metadata). Turn this on when a receiver or collector
+# runs on the hub machine itself. Addresses on your network always work.
+allow_internal_targets = false
 
 [metrics]
 # Serve /metrics without a token (trusted scraper network only).

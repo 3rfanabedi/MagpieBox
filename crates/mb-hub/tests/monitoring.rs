@@ -38,6 +38,8 @@ async fn start(dir: &Path) -> (String, oneshot::Sender<()>, tokio::task::JoinHan
     cfg.server.tls = TlsMode::Off;
     cfg.site.name = "test".into();
     cfg.disks.enabled = false;
+    // The test collector and receivers listen on 127.0.0.1.
+    cfg.security.allow_internal_targets = true;
     cfg.connections.run_dir = dir.join("run/net");
     let hub = app::build(cfg, KdfParams::INSECURE_TEST).unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

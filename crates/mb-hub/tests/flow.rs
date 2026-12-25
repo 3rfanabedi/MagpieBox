@@ -40,6 +40,8 @@ impl TestHub {
         cfg.site.name = "test".into();
         // Never touch the real disks of the machine running the tests.
         cfg.disks.enabled = false;
+        // The test receivers listen on 127.0.0.1.
+        cfg.security.allow_internal_targets = true;
         // CI installs restic elsewhere (the heartbeat test needs a usable one).
         if let Ok(r) = std::env::var("MB_TEST_RESTIC") {
             cfg.backup.restic = r.into();
@@ -98,7 +100,7 @@ impl TestHub {
             ])
             .send()
             .await
-            .unwrap();
+            .unwrap_or_else(|e| panic!("setup request: {e:?}"));
         assert_eq!(r.status(), StatusCode::SEE_OTHER);
         assert_eq!(location(&r), "/#notifications");
         c
@@ -111,7 +113,9 @@ impl TestHub {
             .send()
             .await
             .unwrap();
-        assert_eq!(r.status(), StatusCode::CREATED);
+        if r.status() != StatusCode::CREATED {
+            panic!("{} {}", r.status(), r.text().await.unwrap_or_default());
+        }
         r.json::<Value>().await.unwrap()["token"]
             .as_str()
             .unwrap()
@@ -1135,5 +1139,237 @@ async fn update_check_settings() {
         .await
         .unwrap();
     assert!(audit.to_string().contains("updates.set"), "{audit}");
+    hub.stop().await;
+}
+
+fn session_cookie(r: &reqwest::Response) -> Option<String> {
+    r.headers()
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .find(|v| v.starts_with("mb_session="))
+        .and_then(|v| v.split(';').next())
+        .map(str::to_string)
+}
+
+/// F-007, F-009, F-016: the code step issues a new session id, one code
+/// works once even when sent to two sign-ins at the same moment, and
+/// turning two-factor off needs a current code as well as the password.
+#[tokio::test]
+async fn two_factor_renews_session_and_codes_work_once() {
+    use mb_hub::totp;
+    let dir = tempfile::tempdir().unwrap();
+    let hub = TestHub::start(dir.path(), TlsMode::Off).await;
+    let c = hub.setup("auto_unlock").await;
+    // Stay clear of a 30-second boundary so "now" means one step throughout.
+    let now = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    };
+    if now() % 30 > 20 {
+        tokio::time::sleep(Duration::from_secs(31 - now() % 30)).await;
+    }
+    let t0 = now();
+    let me: Value = c
+        .get(hub.url("/api/v1/me"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let csrf = me["csrf"].as_str().unwrap().to_string();
+    let t: Value = c
+        .post(hub.url("/api/v1/account/totp/start"))
+        .header("X-CSRF-Token", &csrf)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let secret = data_encoding::BASE32_NOPAD
+        .decode(t["secret"].as_str().unwrap().as_bytes())
+        .unwrap();
+    let code = |at: u64| totp::code_at(&secret, at);
+    let r = c
+        .post(hub.url("/api/v1/account/totp/confirm"))
+        .header("X-CSRF-Token", &csrf)
+        .json(&json!({ "sealed": t["sealed"], "code": code(t0 - 30) }))
+        .send()
+        .await
+        .unwrap();
+    assert!(r.status().is_success(), "{}", r.status());
+
+    // Two sign-ins wait for their code.
+    let a = api();
+    let mut pending = Vec::new();
+    for _ in 0..2 {
+        let r = a
+            .post(hub.url("/login"))
+            .form(&[("username", "admin"), ("password", PASSWORD)])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(location(&r), "/login/totp");
+        let cookie = session_cookie(&r).unwrap();
+        let page = a
+            .get(hub.url("/login/totp"))
+            .header("cookie", &cookie)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        let form_csrf = page
+            .split("name=\"csrf\" value=\"")
+            .nth(1)
+            .and_then(|s| s.split('"').next())
+            .unwrap()
+            .to_string();
+        pending.push((cookie, form_csrf));
+    }
+    // The same code at the same moment, to both.
+    let same = code(t0);
+    let sends = pending.iter().map(|(cookie, form_csrf)| {
+        a.post(hub.url("/login/totp"))
+            .header("cookie", cookie)
+            .header("origin", hub.url(""))
+            .form(&[("csrf", form_csrf.as_str()), ("code", same.as_str())])
+            .send()
+    });
+    let answers = futures_util::future::join_all(sends).await;
+    let mut signed_in = Vec::new();
+    for (r, (old, _)) in answers.into_iter().zip(&pending) {
+        let r = r.unwrap();
+        if location(&r) == "/" {
+            let new = session_cookie(&r).expect("a new session cookie");
+            assert_ne!(&new, old, "the session id changes at the code step");
+            signed_in.push((old.clone(), new));
+        }
+    }
+    assert_eq!(signed_in.len(), 1, "one code signs in once");
+    let (old, new) = &signed_in[0];
+    let status = |cookie: String| {
+        let a = a.clone();
+        let url = hub.url("/api/v1/me");
+        async move {
+            a.get(url)
+                .header("cookie", cookie)
+                .send()
+                .await
+                .unwrap()
+                .status()
+        }
+    };
+    assert_eq!(status(new.clone()).await, StatusCode::OK);
+    assert_eq!(
+        status(old.clone()).await,
+        StatusCode::UNAUTHORIZED,
+        "the pre-code id is gone"
+    );
+
+    // Turning it off needs a code too, and a used code does not count.
+    let me: Value = a
+        .get(hub.url("/api/v1/me"))
+        .header("cookie", new)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let csrf = me["csrf"].as_str().unwrap().to_string();
+    let off = |body: Value| {
+        a.post(hub.url("/api/v1/account/totp/disable"))
+            .header("cookie", new)
+            .header("X-CSRF-Token", &csrf)
+            .json(&body)
+            .send()
+    };
+    assert_eq!(
+        off(json!({ "password": PASSWORD })).await.unwrap().status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        off(json!({ "password": PASSWORD, "code": same }))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST,
+        "a code already used is refused"
+    );
+    assert_eq!(
+        off(json!({ "password": PASSWORD, "code": code(t0 + 30) }))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    hub.stop().await;
+}
+
+/// F-015: sign-ins sent at the same moment from one address are counted
+/// before the password check, so no more than the limit get checked.
+#[tokio::test]
+async fn parallel_sign_ins_are_counted_before_the_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = TestHub::start(dir.path(), TlsMode::Off).await;
+    hub.setup("auto_unlock").await;
+    let a = api();
+    let sends = (0..40).map(|_| {
+        a.post(hub.url("/login"))
+            .form(&[("username", "admin"), ("password", "wrong password!!")])
+            .send()
+    });
+    let answers = futures_util::future::join_all(sends).await;
+    let refused = answers
+        .into_iter()
+        .map(|r| location(&r.unwrap()))
+        .filter(|l| l.contains("Too") || l.contains("too") || l.contains("rate"))
+        .count();
+    // The default limit is 10 per address.
+    assert_eq!(refused, 30, "only the first 10 are checked");
+    hub.stop().await;
+}
+
+/// DOS-04 / O-1: setup-token guesses are limited per address, do not lock
+/// sign-ins out, and write one audit row per address and window.
+#[tokio::test]
+async fn setup_token_guesses_are_limited_and_audited_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = TestHub::start(dir.path(), TlsMode::Off).await;
+    let c = browser();
+    let mut last = String::new();
+    for _ in 0..12 {
+        let r = c
+            .post(hub.url("/setup"))
+            .form(&[
+                ("token", "vks_wrong"),
+                ("username", "admin"),
+                ("password", PASSWORD),
+                ("password2", PASSWORD),
+                ("passphrase", PASSPHRASE),
+                ("passphrase2", PASSPHRASE),
+                ("mode", "auto_unlock"),
+            ])
+            .send()
+            .await
+            .unwrap();
+        last = location(&r);
+    }
+    assert!(last.contains("too%20many"), "{last}");
+    let db = rusqlite::Connection::open(dir.path().join("hub.db")).unwrap();
+    let rows: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'setup.failed'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(rows, 1);
     hub.stop().await;
 }

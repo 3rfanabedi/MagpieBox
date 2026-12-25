@@ -159,15 +159,16 @@ pub async fn ping(state: &Arc<AppState>) -> HubResult<Option<String>> {
     let result = match unhealthy(state).await {
         Some(why) => format!("skipped: {why}"),
         None => {
-            let client = reqwest::Client::builder()
-                .timeout(Duration::from_secs(15))
-                .user_agent(concat!("MagpieBox/", env!("CARGO_PKG_VERSION")))
+            let client = mb_notify::outbound::client_builder(Duration::from_secs(15))
                 .build()
                 .map_err(|e| HubError::Internal(e.into()))?;
-            match client.get(&u).send().await {
-                Ok(r) if r.status().is_success() => "sent".to_string(),
-                Ok(r) => format!("failed: the monitor answered {}", r.status()),
-                Err(e) => format!("failed: {}", e.without_url()),
+            match mb_notify::outbound::check_url(&u) {
+                Err(e) => format!("failed: {e}"),
+                Ok(()) => match client.get(&u).send().await {
+                    Ok(r) if r.status().is_success() => "sent".to_string(),
+                    Ok(r) => format!("failed: the monitor answered {}", r.status()),
+                    Err(e) => format!("failed: {}", e.without_url()),
+                },
             }
         }
     };

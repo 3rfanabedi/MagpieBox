@@ -22,12 +22,12 @@ jobs:
         include:
           - arch: amd64
             runner: ubuntu-24.04
-            restic_sha256: 98f6dd8bf5b59058d04bfd8dab58e196cc2a680666ccee90275a3b722374438e
+            restic_sha256: 0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7
             rclone_sha256: 349ac8fba6ff65d6247043f1750cdcb518ec5d500ef91463a10d37c0ccdf3702
             rest_server_sha256: b7f357628a2cf9bdbce56a44b0ae7125de79b72af55b232a5c1aec3f732f3a49
           - arch: arm64
             runner: ubuntu-24.04-arm
-            restic_sha256: ce18179c25dc5f2e33e3c233ba1e580f9de1a4566d2977e8d9600210363ec209
+            restic_sha256: 1188daded239bccb5952a01d2ad33e77a0d3dc34f9d9fc1e7fdda618d44938ef
             rclone_sha256: 7e1e8d69654941b7b7df84ee74c5f7fb09cce7d5496947fb7bf16b55ff427d10
             rest_server_sha256: 21b19d1d96de99ee6e02af5da6418c8e8559a4a81850916108b184b926d2c6fd
     runs-on: ${{ matrix.runner }}
@@ -43,7 +43,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked
       - name: Install restic (pinned, checksum verified)
         env:
-          RESTIC_VERSION: 0.18.0
+          RESTIC_VERSION: 0.20.0
           RESTIC_SHA256: ${{ matrix.restic_sha256 }}
         run: |
           f="restic_${RESTIC_VERSION}_linux_${{ matrix.arch }}.bz2"

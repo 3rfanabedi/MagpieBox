@@ -18,6 +18,7 @@ pub mod http;
 pub mod hypervisors;
 pub mod index;
 pub mod monitoring;
+pub mod netguard;
 pub mod notify;
 pub mod peers;
 pub mod ratelimit;

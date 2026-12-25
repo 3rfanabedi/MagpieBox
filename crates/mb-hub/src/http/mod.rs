@@ -29,7 +29,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{any, delete, get, post, put},
 };
-use hyper_util::rt::{TokioExecutor, TokioIo};
+use hyper_util::rt::TokioIo;
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 use tower::ServiceExt;
@@ -532,40 +532,59 @@ pub async fn serve(
     let proxies: Arc<[std::net::IpAddr]> = state.cfg.server.trusted_proxies.clone().into();
     let app = router(state);
     let acceptor = tls.map(TlsAcceptor::from);
+    let limits = crate::netguard::ConnLimits::new(
+        crate::netguard::MAX_TOTAL,
+        crate::netguard::MAX_PER_ADDRESS,
+    );
+    let mut errors = crate::netguard::AcceptErrors::default();
     tokio::pin!(shutdown);
     loop {
         let (tcp, peer) = tokio::select! {
             r = listener.accept() => match r {
                 Ok(v) => v,
                 Err(e) => {
-                    tracing::warn!(error = %e, "accept failed");
+                    errors.failed("web", &e).await;
                     continue;
                 }
             },
             _ = &mut shutdown => return Ok(()),
         };
+        // Over the limit: close at once, so the file is free again (F-014).
+        let exempt = proxies.contains(&peer.ip().to_canonical());
+        let Some(ticket) = limits.admit(peer.ip(), exempt) else {
+            tracing::debug!(%peer, "connection refused: too many open");
+            continue;
+        };
         let app = app.clone();
         let acceptor = acceptor.clone();
         let proxies = proxies.clone();
         tokio::spawn(async move {
+            let _ticket = ticket;
+            let first = Arc::new(tokio::sync::Notify::new());
+            let seen = first.clone();
             let svc = hyper::service::service_fn(move |mut req: hyper::Request<_>| {
+                seen.notify_one();
                 let from = visitor(peer, req.headers(), &proxies);
                 req.extensions_mut().insert(ClientAddr(from));
                 app.clone().oneshot(req)
             });
-            let builder = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new());
-            let result = match acceptor {
-                Some(acc) => match acc.accept(tcp).await {
-                    Ok(tls) => builder.serve_connection(TokioIo::new(tls), svc).await,
-                    Err(e) => {
-                        tracing::debug!(%peer, error = %e, "TLS handshake failed");
-                        return;
-                    }
-                },
-                None => builder.serve_connection(TokioIo::new(tcp), svc).await,
+            let builder = crate::netguard::builder();
+            let work = async {
+                match acceptor {
+                    Some(acc) => match acc.accept(tcp).await {
+                        Ok(tls) => builder.serve_connection(TokioIo::new(tls), svc).await,
+                        Err(e) => {
+                            tracing::debug!(%peer, error = %e, "TLS handshake failed");
+                            Ok(())
+                        }
+                    },
+                    None => builder.serve_connection(TokioIo::new(tcp), svc).await,
+                }
             };
-            if let Err(e) = result {
-                tracing::debug!(%peer, error = %e, "connection ended with error");
+            match crate::netguard::until_first_request(first, work).await {
+                None => tracing::debug!(%peer, "connection closed: no request in time"),
+                Some(Err(e)) => tracing::debug!(%peer, error = %e, "connection ended with error"),
+                Some(Ok(())) => {}
             }
         });
     }

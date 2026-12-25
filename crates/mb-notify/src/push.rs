@@ -12,11 +12,15 @@ use serde::{Deserialize, Serialize};
 use crate::{Notification, SendError};
 
 pub(crate) fn client(timeout: Duration) -> Result<reqwest::Client, SendError> {
-    reqwest::Client::builder()
-        .timeout(timeout)
-        .user_agent(concat!("MagpieBox/", env!("CARGO_PKG_VERSION")))
+    crate::outbound::client_builder(timeout)
         .build()
         .map_err(|e| SendError::permanent(format!("http client: {e}")))
+}
+
+/// A POST to a typed-in address, after [`crate::outbound::check_url`].
+pub(crate) fn post(timeout: Duration, url: &str) -> Result<reqwest::RequestBuilder, SendError> {
+    crate::outbound::check_url(url).map_err(SendError::permanent)?;
+    Ok(client(timeout)?.post(url))
 }
 
 /// The answer of a push service: retry on 5xx, 408 and 429.
@@ -75,8 +79,7 @@ pub async fn send_ntfy(
     timeout: Duration,
 ) -> Result<(), SendError> {
     let url = format!("{}/{}", s.server.trim_end_matches('/'), s.topic);
-    let mut rq = client(timeout)?
-        .post(url)
+    let mut rq = post(timeout, &url)?
         .header("Title", n.title.replace(['\r', '\n'], " "))
         .header("Priority", ntfy_priority(&n.severity))
         .header(
@@ -118,8 +121,7 @@ pub async fn send_gotify(
     timeout: Duration,
 ) -> Result<(), SendError> {
     let url = format!("{}/message", s.server.trim_end_matches('/'));
-    let rq = client(timeout)?
-        .post(url)
+    let rq = post(timeout, &url)?
         .header("X-Gotify-Key", token)
         .json(&serde_json::json!({
             "title": n.title,
@@ -152,9 +154,8 @@ pub async fn send_telegram(
         .as_deref()
         .unwrap_or("https://api.telegram.org")
         .trim_end_matches('/');
-    let rq = client(timeout)?
-        .post(format!("{base}/bot{bot_token}/sendMessage"))
-        .json(&serde_json::json!({
+    let rq =
+        post(timeout, &format!("{base}/bot{bot_token}/sendMessage"))?.json(&serde_json::json!({
             "chat_id": s.chat_id,
             "text": text(n),
             "disable_web_page_preview": true,
@@ -201,8 +202,7 @@ pub async fn send_whatsapp(
         .as_deref()
         .unwrap_or("https://graph.facebook.com/v21.0")
         .trim_end_matches('/');
-    let rq = client(timeout)?
-        .post(format!("{base}/{}/messages", s.phone_number_id))
+    let rq = post(timeout, &format!("{base}/{}/messages", s.phone_number_id))?
         .bearer_auth(access_token)
         .json(&serde_json::json!({
             "messaging_product": "whatsapp",

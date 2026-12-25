@@ -108,6 +108,22 @@ async fn shutdown_signal() {
     tracing::info!("shutting down");
 }
 
+/// Many default systems allow a service 1,024 open files, which a few
+/// hundred slow connections used up (F-014). Raise the soft limit to the
+/// hard one, at most 65,536; the unit sets `LimitNOFILE` too.
+fn raise_open_file_limit() {
+    #[cfg(unix)]
+    {
+        use nix::sys::resource::{Resource, getrlimit, setrlimit};
+        if let Ok((soft, hard)) = getrlimit(Resource::RLIMIT_NOFILE) {
+            let want = hard.min(65_536);
+            if want > soft {
+                let _ = setrlimit(Resource::RLIMIT_NOFILE, want, hard);
+            }
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     // Never write a core file: this process holds the vault key and
@@ -115,6 +131,7 @@ async fn main() -> Result<()> {
     // which covers restic and the other children.
     #[cfg(target_os = "linux")]
     let _ = nix::sys::prctl::set_dumpable(false);
+    raise_open_file_limit();
     let cli = Cli::parse();
     let explicit = cli.config.is_some();
     let path = cli

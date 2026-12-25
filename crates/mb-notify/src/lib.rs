@@ -6,6 +6,7 @@
 
 pub mod chat;
 pub mod email;
+pub mod outbound;
 pub mod push;
 pub mod retry;
 pub mod snmp;

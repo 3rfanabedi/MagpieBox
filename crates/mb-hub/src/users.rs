@@ -137,6 +137,18 @@ pub fn set_totp_last_step(c: &Connection, user_id: &str, step: i64) -> rusqlite:
     Ok(())
 }
 
+/// Use up a two-factor time step: true only for the first caller to use
+/// `step` (or a later one). The check and the write are one statement, so
+/// one code sent to several sign-ins at the same moment works once (F-016).
+pub fn use_totp_step(c: &Connection, user_id: &str, step: i64) -> rusqlite::Result<bool> {
+    let n = c.execute(
+        "UPDATE users SET totp_last_step = ?2
+         WHERE id = ?1 AND (totp_last_step IS NULL OR totp_last_step < ?2)",
+        params![user_id, step],
+    )?;
+    Ok(n == 1)
+}
+
 pub fn list(c: &Connection) -> rusqlite::Result<Vec<User>> {
     let mut stmt = c.prepare(&format!("SELECT {USER_COLS} FROM users ORDER BY username"))?;
     let rows = stmt.query_map([], row_to_user)?;

@@ -33,6 +33,9 @@ ProtectKernelTunables=yes
 # No core files: memory holds the vault key and repository passwords
 # (finding F-002). Children (restic, rclone) inherit the limit.
 LimitCORE=0
+# Room for many connections and children; the hub also caps connections
+# overall and per address (finding F-014).
+LimitNOFILE=65536
 # Backups read sources anywhere on this machine, so the whole file system is
 # readable (including /home). Writable: MagpieBox's own directories, and the
 # usual places for data disks and mounted shares (/srv, /mnt, /media; a

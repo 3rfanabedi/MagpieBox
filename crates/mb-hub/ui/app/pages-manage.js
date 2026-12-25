@@ -1360,8 +1360,11 @@
         h('p', { className: 'mb-t2' }, '3. Type the 6-digit code the app now shows for MagpieBox. A new code appears every 30 seconds.'),
         h(A.Field, { label: '6-digit code', inputMode: 'numeric', autoComplete: 'one-time-code', bind: tc.bind('code') })) : null,
       dlg.open === 'totp-off' ? h(A.FormDialog, { title: 'Turn off two-factor sign-in', icon: 'shield-alert', danger: true, onClose: dlg.close, submitLabel: 'Turn off',
-        onSubmit: function () { return post('/account/totp/disable', { password: tc.v.password }); }, onDone: function () { dlg.close(); A.loadMe().then(p.reload); } },
-        h(A.Field, { label: 'Your password', type: 'password', autoComplete: 'current-password', bind: tc.bind('password') })) : null);
+        disabled: !tc.v.password || !tc.v.code.trim(),
+        description: 'You need your password and a current code from your authenticator app.',
+        onSubmit: function () { return post('/account/totp/disable', { password: tc.v.password, code: tc.v.code.trim() }); }, onDone: function () { dlg.close(); A.loadMe().then(p.reload); } },
+        h(A.Field, { label: 'Your password', type: 'password', autoComplete: 'current-password', bind: tc.bind('password') }),
+        h(A.Field, { label: '6-digit code', inputMode: 'numeric', autoComplete: 'one-time-code', bind: tc.bind('code') })) : null);
   }
 
   function Tokens() {

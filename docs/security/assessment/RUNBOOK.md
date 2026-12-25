@@ -221,7 +221,7 @@ and BACKUP (the owner's real files), where they matter most.
 | SUP-08 | P0 | Windows installer | `msiinfo`/`osslsigncode verify` on the MSI and exe: signed or not, custom actions, service definition, install folder ACLs | State signing status; no custom action running a writable path as SYSTEM | ASVS 10.3 |
 | SUP-09 | — | Reproducibility | Build the release from the tagged commit and compare with the published binaries | Same, or the differences explained (timestamps, paths) | ASVS 14.2 |
 
-## Phase 10: OUT and LOG
+## Phase 10: OUT, LOG and MON
 
 | ID | Pos | Test | Steps | Pass rule | Maps to |
 |---|---|---|---|---|---|
@@ -232,6 +232,10 @@ and BACKUP (the owner's real files), where they matter most.
 | LOG-01 | P1 | Audit coverage | Do each sensitive action once (sign-in ok/failed, user and token changes, vault lock/unlock/mode, kit export, storage and source changes, job changes, restores, format, retire, eject, link changes, approvals, settings) and find its audit entry with who, when, from where | Every one present and accurate; refused attempts recorded without flooding | ASVS 7.1, 7.2 |
 | LOG-02 | P1 | Audit integrity | Can any role edit or delete audit entries through the API; log injection with newlines and fake entries in user-controlled fields; who can read the audit log | Append-only through the product; injection shown as data; admin-only read | ASVS 7.3 |
 | LOG-03 | P1 | Address in logs | Behind a proxy with and without `trusted_proxies`: which address is recorded; spoof the header | The real visitor only when the proxy is trusted; otherwise the peer address; never a spoofed one | ASVS 7.1 |
+| MON-01 | P1 | OTLP export (1.2.0) | As admin point the OTLP endpoint at internal addresses, a redirecting receiver, a slow and a huge answer, a URL with a query or userinfo; read the export status as viewer | Internal targets refused or clearly opt-in; no redirects; answers bounded; no answer body or secret shown to viewers; headers withheld | API7, ASVS 9.2 |
+| MON-02 | P1 | Syslog over TLS (1.2.0) | Receiver with a self-signed certificate, with a wrong name, with a proper CA given; read the settings as viewer | Unverified receivers refused; works with the right CA; CA and settings not secret but no credential shown | ASVS 9.2 |
+| MON-03 | P1 | SNMP traps (1.2.0) | Targets, communities, v3 users and passphrases with spaces, `;`, leading `-`; check snmptrap's command line and environment; read as viewer | No option or command injection; community and passphrases never on a command line or shown to viewers | ASVS 5.3, ASVS 9.2 |
+| MON-04 | P1 | Chat channels and status snapshot (1.2.0) | Slack, Discord, Teams, Google Chat, PagerDuty channels: read every channel as viewer and operator; trigger test deliveries | Admin only to change; webhook URLs and keys withheld from non-admins; deliveries go only to the configured host | ASVS 8.3, API8 |
 
 ## Phase 11: SAFE and DOS (HUB-T only)
 

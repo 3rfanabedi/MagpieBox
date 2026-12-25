@@ -335,6 +335,47 @@ pub fn list_channels(c: &Connection) -> rusqlite::Result<Vec<Channel>> {
     rows.collect()
 }
 
+/// What someone who may not manage channels sees (F-008): addresses keep
+/// only their scheme, host and port (a webhook's path or query is often its
+/// key), and an ntfy topic, which on public servers is the read key, is
+/// hidden.
+pub fn for_readers(mut ch: Channel) -> Channel {
+    if let serde_json::Value::Object(m) = &mut ch.config {
+        for (k, v) in m.iter_mut() {
+            let Some(s) = v.as_str() else { continue };
+            if k == "topic" {
+                *v = serde_json::Value::String("(hidden)".into());
+            } else if s.starts_with("http://") || s.starts_with("https://") {
+                *v = serde_json::Value::String(mb_notify::outbound::redact_url(s));
+            }
+        }
+    }
+    ch
+}
+
+/// Error texts with every address cut down to scheme, host and port (texts
+/// stored before 1.2.1 could repeat a full URL).
+pub fn scrub_urls(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = ["http://", "https://"]
+        .iter()
+        .filter_map(|p| rest.find(p))
+        .min()
+    {
+        out.push_str(&rest[..i]);
+        let tail = &rest[i..];
+        // An address ends at a space, a quote or a closing bracket.
+        let end = tail
+            .find(|c: char| c.is_whitespace() || "\"'<>()[]{}".contains(c))
+            .unwrap_or(tail.len());
+        out.push_str(&mb_notify::outbound::redact_url(&tail[..end]));
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
 pub fn get_channel(c: &Connection, id: &str) -> rusqlite::Result<Option<Channel>> {
     Ok(list_channels(c)?.into_iter().find(|ch| ch.id == id))
 }
@@ -852,6 +893,28 @@ mod tests {
             Ok(())
         })
         .unwrap();
+    }
+
+    #[test]
+    fn readers_see_hosts_only() {
+        let ch = Channel {
+            id: "1".into(),
+            name: "n".into(),
+            kind: "webhook".into(),
+            config: serde_json::json!({ "url": "https://hooks.example.org/T1/secret?k=v", "topic": "my-topic", "chat_id": 5 }),
+            enabled: true,
+            created_at: String::new(),
+        };
+        let r = for_readers(ch);
+        assert_eq!(r.config["url"], "https://hooks.example.org/…");
+        assert_eq!(r.config["topic"], "(hidden)");
+        assert_eq!(r.config["chat_id"], 5);
+        assert_eq!(
+            scrub_urls(
+                "error sending request for url (https://h.example.org/x?k=SECRET): timed out"
+            ),
+            "error sending request for url (https://h.example.org/…): timed out"
+        );
     }
 
     #[test]
