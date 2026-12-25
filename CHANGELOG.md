@@ -24,6 +24,10 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases before
   Overview's *Needs attention* list or its job page (operators and
   admins; audited, and undoable). The run stays in the history; until now
   the only way out was to run it again.
+- Changing the storage of a backup job now says what happens: backups on
+  the old storage stay there (still restorable), and on new storage the
+  job starts over with a full first backup. Saving asks for a
+  confirmation.
 - Formatting a new disk accepts the size as the dialog shows it ("5.00
   TB", also "5.0 TB" or the byte count); before, "5.0 TB" was shown but
   only "5.00 TB" was accepted.

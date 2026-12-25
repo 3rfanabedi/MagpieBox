@@ -321,6 +321,24 @@
     // that can never run: a new job must name storage then.
     var shelf = dests.some(function (d) { return d.class !== 'online'; });
     var whereReady = v.target === 'any' ? (shelf || !!job) : targets.length > 0;
+    /* Editing: storage that already holds this job's backups but is no
+       longer chosen. Those backups are not moved; on the new storage the
+       job starts over with a full first backup, like a new job. */
+    var allDests = A.index(core.data['/destinations']);
+    var withBackups = job ? (core.data['/repositories'] || []).filter(function (r) { return r.source_id === job.id && r.last_backup_at && allDests[r.destination_id]; }) : [];
+    var leaving = v.every === 'none' ? [] : withBackups.filter(function (r) {
+      var d = allDests[r.destination_id];
+      return v.target === 'any' ? d.class === 'online' || d.kind === 'peer' : !v['t_' + r.destination_id];
+    }).map(function (r) { return allDests[r.destination_id]; });
+    var fresh = job && v.target === 'pick' ? targets.filter(function (d) { return !withBackups.some(function (r) { return r.destination_id === d.id; }); }) : [];
+    var storageAck = !leaving.length || !!v.ack_storage;
+    function storageChange() {
+      if (!leaving.length && !fresh.length) return null;
+      return h(MB.Alert, { tone: leaving.length ? 'warning' : 'info', title: leaving.length ? 'This job moves to other storage' : 'New storage for this job' },
+        leaving.length ? h('p', null, 'Backups already on ', h('b', null, leaving.map(A.destName).join(', ')), ' are not moved and not deleted: they stay there and can still be restored (Catalogue). This job stops adding new ones there; its retention still thins them out when that storage is used.') : null,
+        fresh.length ? h('p', null, 'On ', h('b', null, fresh.map(A.destName).join(', ')), ' the job starts over, like a new backup job: the first run there is a full backup (it takes longer and needs room for everything), and its history there begins with that run.') : null,
+        leaving.length ? h(A.Check, { label: 'I understand: the backups on the old storage stay where they are', bind: form.check('ack_storage') }) : null);
+    }
     var keepReady = v.keep === 'preset' ? !!v.policy_id : M().KEEP.some(function (k) { return num(v[k[0]], 0) > 0; });
     var cron = v.every === 'none' ? '' : M().cronOf(v);
     // Editing: a retention of the job's own opens as its own rules.
@@ -447,7 +465,7 @@
               h(A.Field, { label: 'Time limit per command (seconds; default 600)', type: 'number', bind: form.bind('hook_timeout') })) : null,
             h(A.Check, { label: 'Enabled', hint: 'A disabled job keeps its settings and backups but does not run.', bind: form.check('enabled') }));
         } },
-      { title: 'Store on', summary: v.target === 'any' ? 'any shelf disk' : targets.map(A.destName).join(', ') || null, ready: whereReady, why: v.target === 'any' ? 'No USB disk is registered: choose “This storage”' : 'Choose at least one storage location',
+      { title: 'Store on', summary: v.target === 'any' ? 'any shelf disk' : targets.map(A.destName).join(', ') || null, ready: whereReady && storageAck, why: !storageAck ? 'Confirm the change of storage' : v.target === 'any' ? 'No USB disk is registered: choose “This storage”' : 'Choose at least one storage location',
         help: 'Shelf disks are USB disks kept offline: the planner picks one, asks you to plug it in, and rotates them. Online storage (NAS, cloud) is always there. Choose several for more copies.',
         render: function () {
           return h(F, null,
@@ -456,7 +474,8 @@
             v.target === 'pick' ? (dests.length ? h('div', { className: 'app-form' }, dests.map(function (d) {
               return h(A.Check, { key: d.id, label: A.destName(d), hint: (d.class === 'online' ? A.kindLabel(d) + ' · online' : 'USB disk · ' + A.bytes(d.size_bytes)) + (d.use_from && d.class === 'online' ? ' · also a source (a reminder: its backups are left out when it is backed up)' : ''), bind: form.check('t_' + d.id) });
             }))
-              : h(MB.Alert, { tone: 'info', title: 'No storage yet' }, h('a', { href: '#storage-new' }, 'Add storage'), ' or plug in a USB disk.')) : null);
+              : h(MB.Alert, { tone: 'info', title: 'No storage yet' }, h('a', { href: '#storage-new' }, 'Add storage'), ' or plug in a USB disk.')) : null,
+            storageChange());
         } },
       { title: 'When', summary: whenText(v), ready: v.every === 'none' || (!!cron && cron.indexOf('?') < 0),
         why: 'Fix the time first',
@@ -495,6 +514,7 @@
             h(A.Field, { label: 'Name of the job', placeholder: src ? src.name + '-daily' : 'e.g. photos-daily', bind: form.bind('name'), help: 'Shown in the job list, notifications and the catalogue. Name it after what it backs up and how often.' }),
             h(A.Kv, { items: { 'Back up from': src ? src.name + ' (' + KIND_WORD[src.kind] + ')' : '—', What: steps[1].summary, Options: steps[2].summary, 'Store on': steps[3].summary, When: steps[4].summary, Keep: steps[5].summary } }),
             h('p', { className: 'mb-hint' }, 'Click a step to change it.'),
+            storageChange(),
             h(A.ActionResult, { action: act }));
         } }
     ];

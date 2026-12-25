@@ -1247,3 +1247,113 @@ async fn readme_screenshot() {
     let _ = std::fs::remove_dir_all(dest_dir);
     let _ = hub.stop.send(());
 }
+
+/// Needs attention: a failed run is dismissed from the Overview. Editing
+/// a job: moving it to other storage warns that the old backups stay
+/// where they are and that the new storage starts with a full backup, and
+/// asks for a confirmation before it can be saved.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_run_is_dismissed_and_a_storage_change_is_confirmed() {
+    if !chromium_present() {
+        eprintln!("Chromium not found; skipping");
+        return;
+    }
+    let hub = start().await;
+    let mut dests = vec![];
+    for name in ["nas-old", "nas-new"] {
+        let dir = hub._dir.path().join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (s, d) = hub
+            .post(
+                "/api/v1/destinations",
+                json!({ "kind": "local_path", "name": name, "path": dir }),
+            )
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{d}");
+        dests.push(d["id"].as_str().unwrap().to_string());
+    }
+    let (_, pol) = hub
+        .post(
+            "/api/v1/policies",
+            json!({ "name": "daily", "keep_last": 10 }),
+        )
+        .await;
+    let (s, job) = hub
+        .post(
+            "/api/v1/backup-jobs",
+            json!({ "name": "documents", "paths": ["/etc"], "policy_id": pol["id"] }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{job}");
+    let jid = job["id"].as_str().unwrap().to_string();
+    let (s, sc) = hub
+        .post(
+            "/api/v1/schedules",
+            json!({ "name": "documents: daily at 02:00", "source_id": jid, "cron": "0 2 * * *", "window_hours": 4,
+                    "targets": { "destinations": [dests[0]] }, "eject_after": false, "check_data": true, "enabled": true }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{sc}");
+    {
+        // Backups on nas-old already, and a failed run there.
+        let db = rusqlite::Connection::open(hub._dir.path().join("data/hub.db")).unwrap();
+        db.execute(
+            "INSERT INTO repositories (id, source_id, destination_id, rel_path, created_at, last_backup_at)
+             VALUES ('repo-old', ?1, ?2, 'magpiebox/documents', '2026-12-20T02:00:00Z', '2026-12-23T02:00:00Z')",
+            rusqlite::params![jid, dests[0]],
+        )
+        .unwrap();
+        let now = time::OffsetDateTime::now_utc()
+            .format(&time::format_description::well_known::Rfc3339)
+            .unwrap();
+        db.execute(
+            "INSERT INTO jobs (id, kind, state, source_id, destination_id, requested_by, created_at, finished_at, error)
+             VALUES ('run-failed', 'backup', 'failed', ?1, ?2, 'scheduler', ?3, ?3, 'the share was full')",
+            rusqlite::params![jid, dests[0], now],
+        )
+        .unwrap();
+    }
+
+    hub.browse(
+        json!([
+            { "go": "overview" },
+            { "wait_for": "Backup failed: documents" },
+            { "click": "Dismiss" },
+            // The only item: the list goes, the hub is healthy again.
+            { "wait_for": "every check passing" },
+            { "absent": "Backup failed: documents" },
+            { "check": true },
+            { "go": "job/run-failed" },
+            { "wait_for": "Dismissed: it does not need attention" },
+            { "expect": "Needs attention again" },
+        ]),
+        1280,
+        async |_| {},
+    )
+    .await;
+    let j = hub.get("/api/v1/jobs/run-failed").await;
+    assert!(j["job"]["dismissed_at"].is_string(), "{j}");
+
+    hub.browse(
+        json!([
+            { "go": format!("job-edit/{jid}") },
+            { "wait_for": "Edit documents" },
+            { "click": "Store on" },
+            { "wait_for": "Store the backups on" },
+            { "absent": "This job moves to other storage" },
+            { "tick": "nas-old", "on": false },
+            { "tick": "nas-new", "on": true },
+            { "wait_for": "This job moves to other storage" },
+            { "expect": "are not moved and not deleted" },
+            { "expect": "the first run there is a full backup" },
+            { "expect": "Confirm the change of storage" },
+            { "tick": "I understand: the backups on the old storage stay where they are", "on": true },
+            { "absent": "Confirm the change of storage" },
+            { "check": true },
+        ]),
+        1280,
+        async |_| {},
+    )
+    .await;
+    let _ = hub.stop.send(());
+}

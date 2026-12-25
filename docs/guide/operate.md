@@ -164,6 +164,14 @@ backup reads:
 - *Full every N days*: full when the last full backup to that place is N
   days old, incremental in between. The first backup to each place is full.
 
+**Changing where a job stores its backups** (edit the job, *Store on*):
+backups already on the storage you take away are not moved and not
+deleted. They stay there and can still be restored from the Catalogue; the
+job's retention keeps thinning them out whenever that storage is used. On
+storage the job has not used before it starts over, like a new job: the
+first run there is a full backup. The wizard says so and asks you to
+confirm before it saves.
+
 Full backups are tagged `mb-full` in the snapshot list. Database backups
 are full dumps; with point in time, a full one runs every few hours and the
 change log in between.
