@@ -119,6 +119,9 @@ jobs:
   assemble:
     name: Tarballs (and the release, for a tag)
     needs: [linux, windows]
+    # The signing key is a secret of the protected "release" environment:
+    # this job waits for the maintainer's approval before it can use it.
+    environment: release
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -182,10 +185,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="docs/releases/${GITHUB_REF_NAME}.md"
+          # The notes are this version's section of CHANGELOG.md.
+          notes=$(mktemp)
+          awk -v v="${GITHUB_REF_NAME#v}" 'index($0, "## [" v "]") == 1 {f = 1; next} f && (/^## / || /^\[[0-9]/) {exit} f' CHANGELOG.md > "$notes"
+          [ -s "$notes" ] || { echo "::error::CHANGELOG.md has no section for ${GITHUB_REF_NAME#v}"; exit 1; }
           pre=""; case "${GITHUB_REF_NAME}" in *-*) pre="--prerelease" ;; esac
           gh release create "${GITHUB_REF_NAME}" dist/* --title "MagpieBox ${GITHUB_REF_NAME#v}" \
-            $pre --notes-file "$( [ -f "$notes" ] && echo "$notes" || echo /dev/null )"
+            $pre --notes-file "$notes"
 
   cleanup:
     name: Remove the staging release
