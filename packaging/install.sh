@@ -62,9 +62,9 @@ DATA=/var/lib/magpiebox
 UNIT=/etc/systemd/system/mb-hub.service
 DISKD_UNIT=/etc/systemd/system/mb-diskd.service
 # Pinned upstream tools, checksums verified (same pins as CI).
-RCLONE_VERSION=1.75.2
-RCLONE_SHA256_amd64=349ac8fba6ff65d6247043f1750cdcb518ec5d500ef91463a10d37c0ccdf3702
-RCLONE_SHA256_arm64=7e1e8d69654941b7b7df84ee74c5f7fb09cce7d5496947fb7bf16b55ff427d10
+RCLONE_VERSION=1.76.1
+RCLONE_SHA256_amd64=76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31
+RCLONE_SHA256_arm64=3eef4b7ed3f71f9d8c37ab63939caafb35f61441819bb91c53b4ce5c1181c698
 RESTIC_MIN=0.18.0
 # Releases are signed: SHA256SUMS.sig is an SSH signature (namespace
 # magpiebox-release) of SHA256SUMS by this key, checked with ssh-keygen
@@ -500,7 +500,20 @@ fi
 # ------------------------------------------------------------------ restic
 restic_version() { "$1" version 2>/dev/null | awk '{print $2}'; }
 RESTIC=""
-if [ -x /usr/bin/restic ] && ver_ge "$(restic_version /usr/bin/restic)" "$RESTIC_MIN"; then RESTIC=/usr/bin/restic; fi
+# The restic in the release is checked with the release's signed checksums
+# and is current; the hub uses it unless the system has a newer one (the
+# distribution's can be far behind, without restic's own security fixes).
+pf=linux-x86_64; [ "$ARCH" = arm64 ] && pf=linux-aarch64
+if [ -x "$SRC/agents/$pf/restic" ]; then
+  install -D -m 0755 "$SRC/agents/$pf/restic" "$LIB/bin/restic"
+  RESTIC="$LIB/bin/restic"
+  bundled=$(restic_version "$RESTIC")
+  if [ -x /usr/bin/restic ]; then
+    sys=$(restic_version /usr/bin/restic)
+    if [ -n "$sys" ] && [ "$sys" != "$bundled" ] && ver_ge "$sys" "$bundled"; then RESTIC=/usr/bin/restic; fi
+  fi
+fi
+if [ -z "$RESTIC" ] && [ -x /usr/bin/restic ] && ver_ge "$(restic_version /usr/bin/restic)" "$RESTIC_MIN"; then RESTIC=/usr/bin/restic; fi
 if [ -z "$RESTIC" ]; then
   # Debian 13 has a new enough restic; Ubuntu 24.04's (0.16) is too old.
   cand=$(apt-cache policy restic 2>/dev/null | awk '/Candidate:/ {print $2}' | sed 's/^[0-9]*://; s/[-+~].*//')
@@ -508,10 +521,7 @@ if [ -z "$RESTIC" ]; then
     apt-get install -y -qq --no-install-recommends restic >/dev/null
     RESTIC=/usr/bin/restic
   else
-    pf=linux-x86_64; [ "$ARCH" = arm64 ] && pf=linux-aarch64
-    [ -x "$SRC/agents/$pf/restic" ] || die "no restic $RESTIC_MIN or newer available"
-    install -D -m 0755 "$SRC/agents/$pf/restic" "$LIB/bin/restic"
-    RESTIC="$LIB/bin/restic"
+    die "no restic $RESTIC_MIN or newer available"
   fi
 fi
 say "restic $(restic_version "$RESTIC") at $RESTIC"

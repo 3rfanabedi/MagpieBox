@@ -12,7 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-mb-proto = { version = "1.2.1", path = "../mb-proto" }
+mb-proto = { version = "1.2.2", path = "../mb-proto" }
 tokio = { version = "1.54.1", features = ["process", "io-util", "time", "macros", "sync"] }
 serde_json = "1.0.154"
 zeroize = "1.9.1"

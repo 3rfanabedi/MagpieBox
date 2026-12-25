@@ -476,7 +476,9 @@ pub async fn to_destination(
         let code = recovery_code(state).await?;
         let base = Repo::new(PathBuf::new(), Zeroizing::new(code.to_string()));
         let repo = at.repo(&base, &repo_rel(at.spec.as_ref(), &manifest.site_id));
-        let fail = |e: mb_restic::ResticError| HubError::Internal(anyhow::anyhow!("{e}"));
+        // restic's own words (already free of secrets) reach the job log:
+        // "internal error" would hide why (a full disk, a link on it, …).
+        let fail = |e: mb_restic::ResticError| HubError::Conflict(e.to_string());
         if restic.probe(&repo).await.map_err(fail)? == Probe::Empty {
             restic.init(&repo).await.map_err(fail)?;
         }

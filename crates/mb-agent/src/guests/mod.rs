@@ -250,6 +250,7 @@ pub async fn recover(agent: &Agent) {
 /// command for a file of the snapshot; `restore_files` restores the whole
 /// snapshot into a directory.
 pub async fn restore(ctx: &RestoreCtx<'_>, g: &GuestRestore) -> Result<String, String> {
+    names_ok(g)?;
     match g.platform {
         Platform::Proxmox => proxmox::restore(ctx, g).await,
         Platform::Libvirt => libvirt::restore(ctx, g).await,
@@ -259,6 +260,17 @@ pub async fn restore(ctx: &RestoreCtx<'_>, g: &GuestRestore) -> Result<String, S
         Platform::Hyperv => hyperv::restore(ctx, g).await,
         Platform::Vmware => vmware::restore(ctx, g).await,
     }
+}
+
+/// Every platform passes the new name and the storage to a command; one
+/// starting with '-' would be read as an option there.
+fn names_ok(g: &GuestRestore) -> Result<(), String> {
+    for (what, v) in [("new guest id or name", &g.new_id), ("storage", &g.storage)] {
+        if v.starts_with('-') {
+            return Err(format!("the {what} may not start with '-'"));
+        }
+    }
+    Ok(())
 }
 
 /// What the user confirms for a connection: the SHA-256 of an HTTPS
@@ -454,5 +466,18 @@ mod stream_tests {
         assert_eq!(stream_file(&g(r"C:\vm.tar")).unwrap(), "/vm.tar");
         assert!(stream_file(&g(r"C:\Users\x")).is_err());
         assert!(stream_file(&g("vm.tar")).is_err());
+    }
+
+    #[test]
+    fn names_that_read_as_options_are_refused() {
+        let mut x = g("/vm.tar");
+        assert!(names_ok(&x).is_ok());
+        x.new_id = "--help".into();
+        assert!(names_ok(&x).is_err());
+        x.new_id = "web-2".into();
+        x.storage = "-x".into();
+        assert!(names_ok(&x).is_err());
+        x.storage = "local-lvm".into();
+        assert!(names_ok(&x).is_ok());
     }
 }

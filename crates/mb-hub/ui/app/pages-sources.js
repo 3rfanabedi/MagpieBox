@@ -440,6 +440,7 @@
               help: 'With / ticked, this keeps /proc, /sys, network shares and other disks out. Untick it to follow every mount below the chosen folders.' }) : null,
             agentId && src.kind !== 'database' ? h(F, null,
               h('div', { className: 'mb-eyebrow' }, 'Commands before and after (optional, on ' + ((agents[agentId] || {}).name || 'the agent') + ')'),
+              h('p', { className: 'mb-hint' }, 'They run with full rights on that machine (as root, or as the agent service on Windows). Only admins can set them, and each change is in the audit log.'),
               h('div', { className: 'app-grid2' },
                 h(A.Field, { label: 'Before (one argument per line)', multiline: true, rows: 2, placeholder: '/usr/bin/systemctl\nstop\nmyapp', bind: form.bind('before'), help: 'A program and its arguments, one per line (no shell). Use it to pause an application for a consistent copy. If it fails, nothing is backed up.' }),
                 h(A.Field, { label: 'After (one argument per line)', multiline: true, rows: 2, placeholder: '/usr/bin/systemctl\nstart\nmyapp', bind: form.bind('after'), help: 'Runs after the backup, also when it failed, so a paused application always starts again.' })),

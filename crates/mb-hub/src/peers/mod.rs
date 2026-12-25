@@ -350,9 +350,32 @@ async fn get_json<R: for<'de> Deserialize<'de>>(
     answer(r).await
 }
 
-async fn answer<R: for<'de> Deserialize<'de>>(r: reqwest::Response) -> Result<R, CallError> {
+/// The most a linked hub's answer may hold; a real one is far smaller (its
+/// inventory lists at most a few hundred items). Finding F-019.
+const MAX_ANSWER: usize = 16 << 20;
+
+/// A linked hub's inventory may list at most this many of each.
+const MAX_DESTINATIONS: usize = 1000;
+const MAX_LISTED: usize = 5000;
+/// Events taken from one fetch (a hub sends at most 200).
+const MAX_EVENTS: usize = 1000;
+
+async fn answer<R: for<'de> Deserialize<'de>>(mut r: reqwest::Response) -> Result<R, CallError> {
     let status = r.status();
-    let body = r.bytes().await.map_err(CallError::from)?;
+    if r.content_length().is_some_and(|n| n > MAX_ANSWER as u64) {
+        return Err(CallError::Other(
+            "the other hub's answer is too large".into(),
+        ));
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = r.chunk().await.map_err(CallError::from)? {
+        if body.len() + chunk.len() > MAX_ANSWER {
+            return Err(CallError::Other(
+                "the other hub's answer is too large".into(),
+            ));
+        }
+        body.extend_from_slice(&chunk);
+    }
     if status.is_success() {
         let body: &[u8] = if body.is_empty() { b"null" } else { &body };
         return serde_json::from_slice(body).map_err(|e| {
@@ -364,6 +387,32 @@ async fn answer<R: for<'de> Deserialize<'de>>(r: reqwest::Response) -> Result<R,
         .and_then(|v| v["message"].as_str().map(str::to_string))
         .unwrap_or_else(|| status.to_string());
     Err(CallError::Refused(status.as_u16(), msg))
+}
+
+/// An inventory must come from the site that was paired and stay within
+/// what a real hub sends (finding F-019).
+fn check_inventory(p: &Peer, inv: &Inventory) -> Result<(), CallError> {
+    if inv.site_id != p.site_id {
+        return Err(CallError::Other(format!(
+            "the other hub's inventory names another site ({}); it is not used",
+            inv.site_id.chars().take(40).collect::<String>()
+        )));
+    }
+    let lists = [
+        ("storages", inv.destinations.len(), MAX_DESTINATIONS),
+        ("jobs", inv.jobs.len(), MAX_LISTED),
+        ("schedules", inv.schedules.len(), MAX_LISTED),
+        ("runs", inv.runs.len(), MAX_LISTED),
+        ("snapshots", inv.snapshots.len(), MAX_LISTED),
+    ];
+    for (what, n, max) in lists {
+        if n > max {
+            return Err(CallError::Other(format!(
+                "the other hub's inventory lists {n} {what} (at most {max} are accepted); it is not used"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// A failed call to a peer, in words for the admin.
@@ -1290,12 +1339,14 @@ async fn sync_one(state: &Arc<AppState>, p: &Peer) -> Result<(), CallError> {
     }
     let inv: Inventory = serde_json::from_value(raw)
         .map_err(|e| CallError::Other(format!("the other hub sent an unexpected answer: {e}")))?;
-    let evs: Vec<serde_json::Value> = get_json(
+    check_inventory(p, &inv)?;
+    let mut evs: Vec<serde_json::Value> = get_json(
         &client,
         &format!("{}/api/v1/peer/events?after={}", p.url, p.last_event_seq),
         &token,
     )
     .await?;
+    evs.truncate(MAX_EVENTS);
     let last = evs
         .iter()
         .filter_map(|e| e["seq"].as_i64())

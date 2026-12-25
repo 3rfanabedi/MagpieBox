@@ -23,12 +23,12 @@ jobs:
           - arch: amd64
             runner: ubuntu-24.04
             restic_sha256: 0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7
-            rclone_sha256: 349ac8fba6ff65d6247043f1750cdcb518ec5d500ef91463a10d37c0ccdf3702
+            rclone_sha256: 76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31
             rest_server_sha256: b7f357628a2cf9bdbce56a44b0ae7125de79b72af55b232a5c1aec3f732f3a49
           - arch: arm64
             runner: ubuntu-24.04-arm
             restic_sha256: 1188daded239bccb5952a01d2ad33e77a0d3dc34f9d9fc1e7fdda618d44938ef
-            rclone_sha256: 7e1e8d69654941b7b7df84ee74c5f7fb09cce7d5496947fb7bf16b55ff427d10
+            rclone_sha256: 3eef4b7ed3f71f9d8c37ab63939caafb35f61441819bb91c53b4ce5c1181c698
             rest_server_sha256: 21b19d1d96de99ee6e02af5da6418c8e8559a4a81850916108b184b926d2c6fd
     runs-on: ${{ matrix.runner }}
     steps:
@@ -53,7 +53,7 @@ jobs:
           "$RUNNER_TEMP/restic" version
       - name: Install rclone and rest-server (pinned, checksums verified)
         env:
-          MB_RCLONE_RELEASE: 1.75.2
+          MB_RCLONE_RELEASE: 1.76.1
           MB_RCLONE_SHA256: ${{ matrix.rclone_sha256 }}
           REST_SERVER_VERSION: 0.13.0
           REST_SERVER_SHA256: ${{ matrix.rest_server_sha256 }}

@@ -66,6 +66,21 @@ something:
   tells you.
 - **Eject before unplugging**: *Eject* (or the safe-to-unplug notification
   after a job) unmounts it and powers it down.
+- **How a disk is recognised, and the limit**: a disk is known by its
+  serial number (and WWN, when it has one) together with the MagpieBox
+  signature written on it at *Approve and format…*. A disk with someone
+  else's data is never mounted for writing or formatted without typed
+  confirmation; one that carries a registered disk's signature but
+  different hardware IDs is marked *hardware changed* (read-only until an
+  admin confirms); two plugged-in disks that claim the same identity are
+  quarantined. A bit-for-bit copy that also reports the same serial number
+  cannot be told apart from the original when it is plugged in on its own:
+  no software can. The signature is signed with a key the hub keeps in its
+  vault, so it cannot be forged, only copied. Everything on such a copy is
+  encrypted (the backups, and the hub's own backup, which only the recovery
+  code opens), so the risk is that backups land on a disk you do not
+  hold. Keep the disks where you keep other valuables, and check the label
+  on a disk before you trust it.
 
 ### Disk tools
 

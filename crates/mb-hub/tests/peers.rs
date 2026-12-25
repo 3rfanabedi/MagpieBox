@@ -2021,6 +2021,30 @@ async fn a_partner_cannot_stream_past_its_quota() {
         stored < quota,
         "{stored} bytes stored past a {quota}-byte quota"
     );
+
+    // Uploads at the same moment, each under the quota on its own: the
+    // check and the count are one step, so at most one fits.
+    let part = vec![0x5bu8; (quota as usize) * 4 / 5];
+    let sends = (0..20).map(|i| {
+        peer(
+            reqwest::Method::POST,
+            format!("{repo}data/{:064x}", 0x1000 + i),
+        )
+        .body(part.clone())
+        .send()
+    });
+    let codes: Vec<StatusCode> = futures_util::future::join_all(sends)
+        .await
+        .into_iter()
+        .map(|r| r.unwrap().status())
+        .collect();
+    let ok = codes.iter().filter(|c| c.is_success()).count();
+    assert_eq!(ok, 1, "{codes:?}");
+    let stored: u64 = walk(&b.root.join("hdd1"));
+    assert!(
+        stored <= quota,
+        "{stored} bytes stored past a {quota}-byte quota by parallel uploads"
+    );
 }
 
 fn walk(p: &std::path::Path) -> u64 {
@@ -2093,6 +2117,124 @@ async fn newer_in_front_of(base: &str) -> Newer {
     let url = format!("http://{}", l.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(l, app).await });
     Newer { url, on }
+}
+
+/// A hub in front of `b` whose inventory is rewritten as `mode` says:
+/// another site's id, too many storages, or an answer far too large.
+async fn tamper_in_front_of(base: &str) -> (String, std::sync::Arc<std::sync::Mutex<String>>) {
+    use axum::{body::Bytes, extract::State, http::HeaderMap, routing::any};
+    use std::sync::{Arc, Mutex};
+    #[derive(Clone)]
+    struct S {
+        up: String,
+        mode: Arc<Mutex<String>>,
+    }
+    async fn fwd(
+        State(s): State<S>,
+        method: axum::http::Method,
+        uri: axum::http::Uri,
+        headers: HeaderMap,
+        body: Bytes,
+    ) -> (StatusCode, Bytes) {
+        let mode = s.mode.lock().unwrap().clone();
+        let mut rq = client().request(
+            reqwest::Method::from_bytes(method.as_str().as_bytes()).unwrap(),
+            format!("{}{}", s.up, uri),
+        );
+        for (k, v) in &headers {
+            if k != "host" && k != "content-length" {
+                rq = rq.header(k.as_str(), v.as_bytes());
+            }
+        }
+        let r = rq.body(body).send().await.unwrap();
+        let status = StatusCode::from_u16(r.status().as_u16()).unwrap();
+        let bytes = r.bytes().await.unwrap();
+        if !mode.is_empty() && uri.path().ends_with("/peer/inventory") {
+            let mut v: Value = serde_json::from_slice(&bytes).unwrap();
+            match mode.as_str() {
+                "site" => v["site_id"] = json!("01a2acb9-0000-7000-8000-000000000000"),
+                "many" => {
+                    let one = v["destinations"][0].clone();
+                    v["destinations"] = Value::Array(
+                        (0..2000)
+                            .map(|i| {
+                                let mut d = one.clone();
+                                d["id"] = json!(format!("{i:08x}-0000-7000-8000-000000000000"));
+                                d
+                            })
+                            .collect(),
+                    );
+                }
+                _ => v["name"] = json!("N".repeat(20 << 20)),
+            }
+            return (status, Bytes::from(v.to_string()));
+        }
+        (status, bytes)
+    }
+    let mode = Arc::new(Mutex::new(String::new()));
+    let app = axum::Router::new().fallback(any(fwd)).with_state(S {
+        up: base.to_string(),
+        mode: mode.clone(),
+    });
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, app).await });
+    (url, mode)
+}
+
+/// PEER-04 / F-019: a linked hub's inventory is used only when it names the
+/// paired site and stays within what a hub sends; a hostile one is refused
+/// at once and changes nothing here.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hostile_inventory_is_refused_quickly() {
+    let a = start("site-a").await;
+    let b = start("site-b").await;
+    let hdd1 = b.folder("hdd1").await;
+    let (url, mode) = tamper_in_front_of(&b.base).await;
+    let pid = pair_via(
+        &a,
+        &b,
+        &url,
+        "partner",
+        json!({ "shares": [{ "destination_id": hdd1, "quota_bytes": 1_000_000_000u64 }] }),
+    )
+    .await;
+    let path = format!("/api/v1/peers/{pid}/refresh");
+    a.post(&path, json!({})).await;
+    // Which storages exist here, where they point and what they are called.
+    let shape = |v: Value| -> Vec<(Value, Value, Value)> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|d| (d["id"].clone(), d["location"].clone(), d["name"].clone()))
+            .collect()
+    };
+    let before = shape(a.get("/api/v1/destinations").await);
+    for (m, says) in [
+        ("site", "names another site"),
+        ("many", "lists 2000 storages"),
+        ("huge", "too large"),
+    ] {
+        *mode.lock().unwrap() = m.to_string();
+        let t = std::time::Instant::now();
+        a.post(&path, json!({})).await;
+        assert!(
+            t.elapsed() < Duration::from_secs(10),
+            "{m}: {:?}",
+            t.elapsed()
+        );
+        let p = a.get(&format!("/api/v1/peers/{pid}/inventory")).await;
+        let err = p["peer"]["last_error"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        assert!(err.contains(says), "{m}: {p}");
+        assert_eq!(shape(a.get("/api/v1/destinations").await), before, "{m}");
+    }
+    *mode.lock().unwrap() = String::new();
+    a.post(&path, json!({})).await;
+    let p = a.get(&format!("/api/v1/peers/{pid}/inventory")).await;
+    assert!(p["peer"]["last_error"].is_null(), "{p}");
 }
 
 async fn peer_destination(a: &Hub) -> Value {

@@ -77,7 +77,7 @@ tick_seconds = 30
 
 [connections]
 # Network and cloud storage (destinations and sources).
-# Upstream rclone 1.75.2 or newer: WebDAV (Nextcloud, ownCloud), Google
+# Upstream rclone 1.76.1 or newer: WebDAV (Nextcloud, ownCloud), Google
 # Drive, OneDrive, other rclone remotes, and any storage used as a source.
 rclone = "/usr/local/bin/rclone"
 # OpenSSH client for SFTP; ssh-keygen and ssh-keyscan must be next to it.

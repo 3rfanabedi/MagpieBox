@@ -127,6 +127,14 @@ pub enum ResticError {
     Invalid(String),
 }
 
+/// A restore error that only means a file's mode was not set:
+/// `chmod <path>: operation not permitted`.
+fn mode_not_kept(e: &json::ItemError) -> bool {
+    e.during == "restore"
+        && e.message.starts_with("chmod ")
+        && e.message.ends_with(": operation not permitted")
+}
+
 fn classify(o: &run::Output) -> ResticError {
     let code = o.exit_error.as_ref().map(|e| e.0).or(o.code).unwrap_or(-1);
     match code {
@@ -757,6 +765,77 @@ impl Restic {
         serde_json::from_str(o.stdout.trim()).map_err(|e| ResticError::Parse(e.to_string()))
     }
 
+    /// What a restore of `snapshot_id` (or of the `include` paths in it)
+    /// writes at most: the sum of its file sizes, from `restic ls`. Sparse
+    /// files count at full size, hard links once per name.
+    pub async fn restore_size(
+        &self,
+        repo: &Repo,
+        snapshot_id: &str,
+        include: &[String],
+        lock: Lock,
+    ) -> Result<u64, ResticError> {
+        if !is_snapshot_id(snapshot_id) {
+            return Err(ResticError::Invalid("bad snapshot id".into()));
+        }
+        if include
+            .iter()
+            .any(|p| !p.starts_with('/') || p.contains('\0'))
+        {
+            return Err(ResticError::Invalid("bad path in snapshot".into()));
+        }
+        let mut cmd = self.cmd(repo, lock);
+        cmd.arg("ls").arg("--recursive").arg("--").arg(snapshot_id);
+        cmd.args(include);
+        let mut total: u64 = 0;
+        let mut count = |line: &str| {
+            total = total.saturating_add(json::ls_file_size(line));
+            false
+        };
+        let o = run::run(cmd, self.limits(self.timeouts.check), None, &mut count).await?;
+        if o.code != Some(0) {
+            return Err(classify(&o));
+        }
+        Ok(total)
+    }
+
+    /// The distinct data in one snapshot, uncompressed (`stats --mode
+    /// raw-data`): a lower bound for what a full restore writes. Identical
+    /// blocks count once, so all-zero runs of sparse files hardly count and
+    /// repeated content may restore larger.
+    pub async fn unique_data_size(
+        &self,
+        repo: &Repo,
+        snapshot_id: &str,
+        lock: Lock,
+    ) -> Result<u64, ResticError> {
+        if !is_snapshot_id(snapshot_id) {
+            return Err(ResticError::Invalid("bad snapshot id".into()));
+        }
+        let mut cmd = self.cmd(repo, lock);
+        cmd.arg("stats")
+            .arg("--mode=raw-data")
+            .arg("--")
+            .arg(snapshot_id);
+        let o = self.simple(cmd, self.timeouts.check, None).await?;
+        #[derive(serde::Deserialize)]
+        struct Raw {
+            total_size: u64,
+            #[serde(default)]
+            total_uncompressed_size: Option<u64>,
+        }
+        let line = o
+            .stdout
+            .lines()
+            .rev()
+            .find(|l| l.trim_start().starts_with('{'));
+        let r: Raw = serde_json::from_str(line.unwrap_or("").trim())
+            .map_err(|e| ResticError::Parse(e.to_string()))?;
+        Ok(r.total_uncompressed_size
+            .unwrap_or(r.total_size)
+            .max(r.total_size))
+    }
+
     /// After "repository is locked": remove the locks restic itself calls
     /// stale (a process on this host that is gone, or older than 30 min
     /// from another host; never a live one) and say whether to try again.
@@ -895,9 +974,28 @@ impl Restic {
             cmd.arg(format!("--include={p}"));
         }
         cmd.arg("--").arg(snapshot_id);
-        let o = self.simple(cmd, self.timeouts.restore, cancel).await?;
-        json::last_summary(&o.stdout)
-            .ok_or_else(|| ResticError::Parse("restore printed no summary".into()))
+        let o = run::run(cmd, self.limits(self.timeouts.restore), cancel, &mut |_| {
+            true
+        })
+        .await?;
+        let mut modes_not_kept = Vec::new();
+        if o.code != Some(0) {
+            // restic counts a mode it may not set as an error and exits 1,
+            // though the file itself was written. Only that case is a
+            // success with a warning; any other error fails the restore.
+            let only_modes = o.code == Some(1)
+                && o.item_errors_dropped == 0
+                && !o.item_errors.is_empty()
+                && o.item_errors.iter().all(mode_not_kept);
+            if !only_modes {
+                return Err(classify(&o));
+            }
+            modes_not_kept = o.item_errors.iter().map(|e| e.item.clone()).collect();
+        }
+        let mut s: RestoreSummary = json::last_summary(&o.stdout)
+            .ok_or_else(|| ResticError::Parse("restore printed no summary".into()))?;
+        s.modes_not_kept = modes_not_kept;
+        Ok(s)
     }
 }
 
@@ -916,6 +1014,31 @@ mod tests {
         assert!(Version::parse_output("restic 0.16.4 compiled").unwrap() < MIN_VERSION);
         assert_eq!(Version::parse_output("garbage"), None);
         assert_eq!(MIN_VERSION.to_string(), "0.18.0");
+    }
+
+    #[test]
+    fn only_refused_modes_make_a_restore_a_warning() {
+        let e = |during: &str, message: &str| json::ItemError {
+            item: "/srv/x/suid".into(),
+            during: during.into(),
+            message: message.into(),
+        };
+        assert!(mode_not_kept(&e(
+            "restore",
+            "chmod /t/srv/x/suid: operation not permitted"
+        )));
+        assert!(!mode_not_kept(&e(
+            "restore",
+            "open /t/srv/x/a: no space left on device"
+        )));
+        assert!(!mode_not_kept(&e(
+            "restore",
+            "chmod /t/srv/x/a: input/output error"
+        )));
+        assert!(!mode_not_kept(&e(
+            "archival",
+            "chmod /t/a: operation not permitted"
+        )));
     }
 
     #[test]

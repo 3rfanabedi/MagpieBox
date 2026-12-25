@@ -149,6 +149,30 @@ pub struct RestoreSummary {
     pub total_bytes: u64,
     #[serde(default)]
     pub bytes_restored: u64,
+    /// Files restored whose permissions could not be set (a sandbox that
+    /// forbids setuid/setgid bits, or no right to change the mode). Their
+    /// contents are restored; the caller should say so.
+    #[serde(skip)]
+    pub modes_not_kept: Vec<String>,
+}
+
+/// The size of a file in one `restic ls --json` line; 0 for anything else
+/// (the snapshot line, folders, links).
+pub fn ls_file_size(line: &str) -> u64 {
+    #[derive(Deserialize)]
+    struct Node {
+        #[serde(rename = "type")]
+        kind: Option<String>,
+        #[serde(default)]
+        size: u64,
+    }
+    match serde_json::from_str::<Node>(line) {
+        Ok(Node {
+            kind: Some(k),
+            size,
+        }) if k == "file" => size,
+        _ => 0,
+    }
 }
 
 /// A file restic could not read during `backup` (exit code 3).

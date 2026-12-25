@@ -652,7 +652,9 @@ async fn disk_tools_run_from_the_disk_page() {
 
 /// A running backup's page: what it does, the bar, speed, time left, the
 /// file being read, and "Stopping…" after *Stop job*. restic sits behind
-/// a script that prints slow progress lines first.
+/// a script that prints slow progress lines first. The script waits until
+/// the browser is this test's (other UI tests may hold it for minutes), or
+/// the job could be over before the page opens.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_running_backup_page_shows_live_progress_and_stops() {
     if !chromium_present() {
@@ -673,7 +675,12 @@ async fn a_running_backup_page_shows_live_progress_and_stops() {
     };
     let tools = tempfile::tempdir().unwrap();
     let slow = tools.path().join("slow-restic");
-    let mut body = String::from("#!/bin/sh\nfor a in \"$@\"; do if [ \"$a\" = backup ]; then\n");
+    let gate = tools.path().join("browser-ready");
+    let mut body = format!(
+        "#!/bin/sh\nfor a in \"$@\"; do if [ \"$a\" = backup ]; then\n\
+         n=0; while [ ! -e '{}' ] && [ $n -lt 6000 ]; do sleep 0.1; n=$((n+1)); done\n",
+        gate.display()
+    );
     for i in 1..=100u64 {
         body.push_str(&format!(
             "echo '{{\"message_type\":\"status\",\"seconds_elapsed\":{i},\"seconds_remaining\":{r},\"percent_done\":{p},\"total_files\":100,\"files_done\":{i},\"total_bytes\":100000000,\"bytes_done\":{b},\"current_files\":[\"/data/photos/holiday-{i}.jpg\"]}}'\nsleep 0.3\n",
@@ -732,6 +739,7 @@ async fn a_running_backup_page_shows_live_progress_and_stops() {
     assert!(s.is_success(), "{run}");
     let id = run["id"].as_str().unwrap().to_string();
     let steps = json!([
+        { "say": "ready" },
         { "go": format!("job/{id}") },
         { "wait_for": "Reading now", "max": 90 },
         { "expect": "Backing up" },
@@ -746,7 +754,10 @@ async fn a_running_backup_page_shows_live_progress_and_stops() {
         { "wait_for": "Stop asked for", "max": 10 },
         { "wait_for": "Run again", "max": 60 },
     ]);
-    hub.browse(steps, 390, async |_| {}).await;
+    hub.browse(steps, 390, async |_| {
+        std::fs::write(&gate, b"").unwrap();
+    })
+    .await;
     let v = hub.get(&format!("/api/v1/jobs/{id}")).await;
     assert_eq!(v["job"]["state"], "cancelled", "{v}");
 }

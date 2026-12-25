@@ -3,7 +3,7 @@
 **Status: fixed in 1.2.1, not yet re-tested on a live hub.** `cargo update` (lettre 0.11.26, serde_json 1.0.157, cookie 0.18.4, url 2.5.9, rustix 1.1.7) and ed25519-dalek 3.0 (curve25519-dalek 5.1); `cargo deny check` passes. Releases bundle restic 0.20.0 (Go 1.27.4), and `local-release.sh` refuses to build while `cargo deny check advisories` fails. Found in the 1.2.0 re-test. These advisories were published after the 0.9.0 check.
 
 - **Test:** SUP-01
-- **Component:** C9 supply chain (Cargo.lock, bundled restic)
+- **Component:** C8 delivery, supply chain (Cargo.lock, bundled restic)
 - **Position:** — (build)
 - **Severity:** Medium. CVSS 3.1 AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N = 4.8, scored for the most relevant item (lettre STARTTLS response injection: an attacker on the path to the mail server).
 

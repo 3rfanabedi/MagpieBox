@@ -136,6 +136,37 @@ fn add_usage(
     Ok(())
 }
 
+/// Bytes counted against a partner's quota before its upload is stored;
+/// given back when the upload fails or the request is dropped.
+struct Reservation {
+    state: Arc<AppState>,
+    peer_id: String,
+    dest: String,
+    bytes: u64,
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        if self.bytes == 0 {
+            return;
+        }
+        let back = -i64::try_from(self.bytes).unwrap_or(i64::MAX);
+        let (state, pid, did) = (
+            self.state.clone(),
+            std::mem::take(&mut self.peer_id),
+            std::mem::take(&mut self.dest),
+        );
+        if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            rt.spawn(async move {
+                let _ = state
+                    .db
+                    .call(move |c| Ok(add_usage(c, &pid, &did, back)?))
+                    .await;
+            });
+        }
+    }
+}
+
 /// The socket serving `p`'s folder on `dest`, started when needed.
 async fn socket_for(state: &Arc<AppState>, p: &Peer, dest: &str) -> HubResult<PathBuf> {
     let key = (p.id.clone(), dest.to_string());
@@ -336,13 +367,25 @@ pub async fn handle(
     } else {
         req
     };
-    let (pid, did) = (p.id.clone(), dest.to_string());
-    if method == Method::POST
-        && counts
-        && let Some(q) = a.quota
-    {
-        let used = state.db.call(move |c| Ok(usage(c, &pid, &did)?)).await?;
-        if used.saturating_add(len) > q {
+    // An upload is checked against the quota and counted in one write, so
+    // parallel uploads cannot all pass the same check; a failed upload is
+    // taken off again below.
+    let reserved = method == Method::POST && counts && len > 0;
+    if reserved {
+        let (pid, did, quota) = (p.id.clone(), dest.to_string(), a.quota);
+        let full = state
+            .write(move |tx| {
+                let used = usage(tx.conn, &pid, &did)?;
+                if let Some(q) = quota
+                    && used.saturating_add(len) > q
+                {
+                    return Ok(Some((used, q)));
+                }
+                add_usage(tx.conn, &pid, &did, i64::try_from(len).unwrap_or(i64::MAX))?;
+                Ok(None)
+            })
+            .await?;
+        if let Some((used, q)) = full {
             return Ok((
                 StatusCode::INSUFFICIENT_STORAGE,
                 axum::Json(serde_json::json!({
@@ -358,6 +401,12 @@ pub async fn handle(
                 .into_response());
         }
     }
+    let mut held = Reservation {
+        state: state.clone(),
+        peer_id: p.id.clone(),
+        dest: dest.to_string(),
+        bytes: if reserved { len } else { 0 },
+    };
     let socket = socket_for(state, p, dest).await?;
     let query = req
         .uri()
@@ -387,9 +436,12 @@ pub async fn handle(
         0
     };
     let resp = crate::agents::http::forward_socket(&socket, rest, &query, req).await?;
+    if resp.status().is_success() {
+        // Stored: the reservation stays counted.
+        held.bytes = 0;
+    }
     if resp.status().is_success() && counts {
         let delta = match method {
-            Method::POST => i64::try_from(len).unwrap_or(i64::MAX),
             Method::DELETE => -i64::try_from(freed).unwrap_or(0),
             _ => 0,
         };

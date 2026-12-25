@@ -34,6 +34,15 @@ ReadWritePaths=/data/restore
 
 and `systemctl restart mb-hub`.
 
+A restore on the hub first adds up the size of the files it brings back
+and refuses to start if they do not fit in the target's file system with
+some room left (5 % of it, at most 1 GiB). Sparse files, such as disk
+images, take less room than their size: tick *Restore even if it looks
+larger than the free space* (API: `"restore_anyway": true`) and the
+restore starts if the snapshot's distinct data fits, and stops when the
+free space runs low. Files restored by the hub never keep setuid or setgid
+bits; the job log names each one and the restore ends as *partial*.
+
 ## A disk is lost or broken
 
 - **Gone (stolen, dropped, never coming back):** its page › *Mark lost…*

@@ -471,4 +471,33 @@ async fn restore_keeps_sparse_files_sparse() {
         "restored file uses {} bytes on disk",
         m.blocks() * 512
     );
+    // The size check before a restore counts the zeros once.
+    let unique = e
+        .restic
+        .unique_data_size(&r, &out.snapshot_id, Lock::None)
+        .await
+        .unwrap();
+    assert!(unique < 8 << 20, "unique data {unique}");
+    assert!(unique > 0);
+    // What a restore writes at most counts the image at its full size,
+    // for the whole snapshot and for a chosen path.
+    let docs = src.join("docs").to_string_lossy().into_owned();
+    let image = src.join("docs/sparse.img").to_string_lossy().into_owned();
+    let all = e
+        .restic
+        .restore_size(&r, &out.snapshot_id, &[], Lock::None)
+        .await
+        .unwrap();
+    let only = e
+        .restic
+        .restore_size(&r, &out.snapshot_id, &[image], Lock::None)
+        .await
+        .unwrap();
+    let in_docs = e
+        .restic
+        .restore_size(&r, &out.snapshot_id, &[docs], Lock::None)
+        .await
+        .unwrap();
+    assert_eq!(only, 256 << 20);
+    assert!(in_docs >= only && all >= in_docs, "{all} {in_docs} {only}");
 }

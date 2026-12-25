@@ -10,7 +10,8 @@
 //! folder only this process uses and moved onto the target by file handle,
 //! so a target swapped for a symlink between the check and the mount cannot
 //! redirect it. Share options come from an allow-list and always get
-//! `nosuid,nodev,noexec`. rclone runs as an unprivileged user, never root.
+//! `nosuid,nodev,noexec` (and `nosymfollow` on the mount). rclone runs as an
+//! unprivileged user, never root.
 
 use std::{
     collections::HashMap,
@@ -304,6 +305,7 @@ async fn handle(st: &State, req: Request) -> Result<Option<serde_json::Value>, D
                     .args(["-t", kind.fstype(), "-o", &opts, "--", &what])
                     .arg(&stage);
                 run(cmd, "mount", Duration::from_secs(120)).await?;
+                harden_mount(st, &stage, &opts).await?;
                 attach(&stage, &target)
             }
             .await;
@@ -584,6 +586,26 @@ fn not_mounted(fd: &OwnedFd) -> Result<(), DiskError> {
     Ok(())
 }
 
+/// Set `nosymfollow` (and again `nosuid,nodev,noexec`) on the mount at
+/// `stage`: a symlink the share's server plants is then never followed, so
+/// it cannot steer a write off the share onto the hub. A bind remount
+/// changes only this mount's flags and works for every file system;
+/// `mount.cifs` and `mount.nfs` would hand the word to the kernel's file
+/// system driver, which refuses it.
+async fn harden_mount(st: &State, stage: &Path, opts: &str) -> Result<(), DiskError> {
+    let ro = opts.split(',').any(|o| o.trim() == "ro");
+    let flags = format!(
+        "remount,bind,nosuid,nodev,noexec,nosymfollow,{}",
+        if ro { "ro" } else { "rw" }
+    );
+    let mut cmd = Command::new(&st.cfg.mount_tool);
+    cmd.env_clear()
+        .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
+        .args(["-o", &flags, "--"])
+        .arg(stage);
+    run(cmd, "mount", Duration::from_secs(30)).await
+}
+
 /// A fresh staging folder (0700; for rclone owned by its user).
 fn new_stage(st: &State, what: &str, owner: Option<(u32, u32)>) -> Result<PathBuf, DiskError> {
     let n = st.seq.fetch_add(1, Ordering::Relaxed);
@@ -831,6 +853,7 @@ fn check_source(kind: ShareKind, what: &str) -> Result<(), DiskError> {
 }
 
 /// The admin's and the hub's options, checked; `nosuid,nodev,noexec` added.
+/// (`nosymfollow` is set on the mount afterwards: see [`harden_mount`].)
 fn share_options(st: &State, kind: ShareKind, options: &str) -> Result<String, DiskError> {
     let allowed = match kind {
         ShareKind::Nfs => NFS_OPTIONS,
@@ -840,7 +863,7 @@ fn share_options(st: &State, kind: ShareKind, options: &str) -> Result<String, D
     for o in options.split(',').map(str::trim).filter(|o| !o.is_empty()) {
         let (k, v) = o.split_once('=').map_or((o, None), |(k, v)| (k, Some(v)));
         let k = k.to_ascii_lowercase();
-        if matches!(k.as_str(), "suid" | "dev" | "exec") {
+        if matches!(k.as_str(), "suid" | "dev" | "exec" | "symfollow") {
             continue;
         }
         if !allowed.contains(&k.as_str()) {

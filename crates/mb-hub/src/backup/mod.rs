@@ -2015,6 +2015,72 @@ async fn restore_from(
             human_size(need)
         )));
     }
+    // Refuse a restore that does not fit (finding F-013). Its file sizes
+    // are what it writes at most. A snapshot of sparse files (disk images)
+    // can write far less, so the operator may restore it anyway: then only
+    // its distinct data must fit and the watchdog below stops it in time.
+    if let Some((free, need)) = reserve {
+        let anyway = ctx
+            .job
+            .result
+            .get("restore_anyway")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let room = free.saturating_sub(need);
+        let fail = |what: &str, size: u64| {
+            Stop::Failed(format!(
+                "{what} {} but only {} is free at {} (a restore leaves {} free)",
+                human_size(size),
+                human_size(free),
+                target.display(),
+                human_size(need)
+            ))
+        };
+        if !anyway {
+            match ctx
+                .restic
+                .restore_size(&restic_repo, snap_id, &ctx.job.include, lock)
+                .await
+            {
+                Ok(size) if size > room => {
+                    let mut e = fail("the files to restore add up to", size);
+                    if let Stop::Failed(m) = &mut e {
+                        m.push_str("; restore to a larger file system or pick fewer files, or restore anyway if they are sparse files such as disk images");
+                    }
+                    return Err(e);
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    return Err(Stop::Failed(format!(
+                        "could not size the restore before starting it: {e}"
+                    )));
+                }
+            }
+        } else if ctx.job.include.is_empty() {
+            match ctx
+                .restic
+                .unique_data_size(&restic_repo, snap_id, lock)
+                .await
+            {
+                Ok(size) if size > room => {
+                    return Err(fail("the snapshot holds at least", size));
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    ctx.log(
+                        "warning",
+                        format!("could not size the snapshot before restoring: {e}"),
+                    )
+                    .await
+                }
+            }
+            ctx.log(
+                "warning",
+                "restoring anyway, though the files may not fit; it stops when the free space runs low".to_string(),
+            )
+            .await;
+        }
+    }
     let restore = ctx.restic.restore(
         &restic_repo,
         snap_id,
@@ -2029,29 +2095,54 @@ async fn restore_from(
     let out = loop {
         tokio::select! {
             r = &mut restore => break r?,
-            () = tokio::time::sleep(std::time::Duration::from_secs(2)), if reserve.is_some() => {
+            () = tokio::time::sleep(std::time::Duration::from_millis(250)), if reserve.is_some() => {
                 if let Ok((free, _)) = mb_disk::fs_space(target).await
                     && let Some((_, need)) = reserve
                     && free < need
                 {
                     return Err(Stop::Failed(format!(
-                        "stopped before {} filled up (less than {} left); the files restored so far stay there",
+                        "stopped: less than {} was left free at {} ({} now); the files restored so far stay there",
+                        human_size(need),
                         target.display(),
-                        human_size(need)
+                        human_size(free)
                     )));
                 }
             }
         }
     };
+    let mut summary = format!(
+        "{} files and folders ({}) restored into {}.",
+        out.files_restored,
+        human_size(out.bytes_restored),
+        target.display()
+    );
+    let not_kept = &out.modes_not_kept;
+    if !not_kept.is_empty() {
+        // The hub's service may not create setuid/setgid files
+        // (RestrictSUIDSGID); restic restores the contents without the mode.
+        for item in not_kept.iter().take(20) {
+            ctx.log(
+                "warning",
+                format!(
+                    "{}: restored without its original permissions (setuid/setgid bits are not restored by the hub)",
+                    item.escape_debug()
+                ),
+            )
+            .await;
+        }
+        summary.push_str(&format!(
+            " {} file(s) restored without their original permissions; see the job log.",
+            not_kept.len()
+        ));
+    }
+    let mut result = serde_json::to_value(&out).unwrap_or_default();
+    if let Some(m) = result.as_object_mut() {
+        m.insert("modes_not_kept".into(), serde_json::json!(not_kept));
+    }
     Ok(Done {
-        partial: false,
-        summary: format!(
-            "{} files and folders ({}) restored into {}.",
-            out.files_restored,
-            human_size(out.bytes_restored),
-            target.display()
-        ),
-        result: serde_json::to_value(&out).unwrap_or_default(),
+        partial: !not_kept.is_empty(),
+        summary,
+        result,
     })
 }
 
@@ -2642,6 +2733,7 @@ pub(crate) fn caller_name(actor: &crate::audit::Actor) -> String {
     actor.name()
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn restore(
     state: &Arc<AppState>,
     caller: &Caller,
@@ -2650,6 +2742,7 @@ pub async fn restore(
     target: &str,
     on_agent: Option<&str>,
     include: &[String],
+    restore_anyway: bool,
 ) -> HubResult<JobRow> {
     caller.require(Permission::Restore)?;
     state.backups.restic()?;
@@ -2714,6 +2807,15 @@ pub async fn restore(
                 },
             )?;
             let mut j = j;
+            if restore_anyway {
+                // Read when the restore starts; the result replaces it.
+                let v = serde_json::json!({ "restore_anyway": true });
+                tx.conn.execute(
+                    "UPDATE jobs SET result = ?2 WHERE id = ?1",
+                    rusqlite::params![j.id, v.to_string()],
+                )?;
+                j.result = v;
+            }
             if !include.is_empty() {
                 tx.conn.execute(
                     "UPDATE jobs SET include = ?2 WHERE id = ?1",
@@ -2726,7 +2828,7 @@ pub async fn restore(
                 "job.restore_requested",
                 Some(&s.short_id),
                 Some(&ip),
-                serde_json::json!({ "job_id": j.id, "target": t, "repo_id": repo.id, "include": include }),
+                serde_json::json!({ "job_id": j.id, "target": t, "repo_id": repo.id, "include": include, "restore_anyway": restore_anyway }),
             )?;
             Ok(j)
         })
@@ -3114,14 +3216,16 @@ pub async fn restore_guest(
     state.backups.restic()?;
     let new_id = new_id.trim().to_string();
     let storage = storage.trim().to_string();
+    // Not starting with '-': each platform passes them to a command.
     let ok = |x: &str| {
         x.len() <= 64
+            && !x.starts_with('-')
             && x.chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     };
     if new_id.is_empty() || !ok(&new_id) || !ok(&storage) {
         return Err(HubError::BadRequest(
-            "the new guest id or name: letters, digits, '-' and '_' (up to 64)".into(),
+            "the new guest id or name: letters, digits, '-' and '_' (up to 64), not starting with '-'".into(),
         ));
     }
     let (rid, snap) = (repo_id.to_string(), snapshot_id.to_string());

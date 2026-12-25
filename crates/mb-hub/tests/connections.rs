@@ -1803,7 +1803,8 @@ async fn agent_enrols_backs_up_files_and_a_command_and_is_revoked() {
     .await
     .unwrap_err();
     assert!(
-        format!("{limited:#}").contains("429") || format!("{limited:#}").to_lowercase().contains("too many"),
+        format!("{limited:#}").contains("429")
+            || format!("{limited:#}").to_lowercase().contains("too many"),
         "{limited:#}"
     );
     use std::os::unix::fs::PermissionsExt;

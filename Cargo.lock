@@ -1381,7 +1381,7 @@ checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 
 [[package]]
 name = "mb-agent"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "anyhow",
  "base64",
@@ -1411,7 +1411,7 @@ dependencies = [
 
 [[package]]
 name = "mb-core"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "proptest",
  "serde",
@@ -1422,7 +1422,7 @@ dependencies = [
 
 [[package]]
 name = "mb-db"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "mb-proto",
  "serde_json",
@@ -1432,7 +1432,7 @@ dependencies = [
 
 [[package]]
 name = "mb-disk"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "anyhow",
  "mb-core",
@@ -1448,7 +1448,7 @@ dependencies = [
 
 [[package]]
 name = "mb-hub"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "anyhow",
  "argon2",
@@ -1507,7 +1507,7 @@ dependencies = [
 
 [[package]]
 name = "mb-notify"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "hex",
  "hmac",
@@ -1524,7 +1524,7 @@ dependencies = [
 
 [[package]]
 name = "mb-planner"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "jiff",
  "proptest",
@@ -1535,7 +1535,7 @@ dependencies = [
 
 [[package]]
 name = "mb-proto"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "base64",
  "ring",
@@ -1548,7 +1548,7 @@ dependencies = [
 
 [[package]]
 name = "mb-restic"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "mb-planner",
  "nix",
@@ -1565,7 +1565,7 @@ dependencies = [
 
 [[package]]
 name = "mbctl"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "anyhow",
  "clap",

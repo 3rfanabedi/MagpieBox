@@ -27,4 +27,4 @@ proptest = "1.9.0"
 tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "process", "time", "sync", "io-util", "fs"] }
 time = { version = "0.3.55", features = ["formatting", "parsing", "macros"] }
-mb-planner = { version = "1.2.1", path = "../mb-planner" }
+mb-planner = { version = "1.2.2", path = "../mb-planner" }

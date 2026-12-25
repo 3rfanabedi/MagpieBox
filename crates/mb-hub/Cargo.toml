@@ -52,22 +52,22 @@ tower = "0.5.3"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["json", "env-filter"] }
 uuid = { version = "1.29.0", features = ["v7", "serde", "v4"] }
-mb-core = { version = "1.2.1", path = "../mb-core" }
-mb-disk = { version = "1.2.1", path = "../mb-disk" }
-mb-notify = { version = "1.2.1", path = "../mb-notify" }
-mb-planner = { version = "1.2.1", path = "../mb-planner" }
-mb-proto = { version = "1.2.1", path = "../mb-proto" }
-mb-restic = { version = "1.2.1", path = "../mb-restic" }
-mb-db = { version = "1.2.1", path = "../mb-db" }
+mb-core = { version = "1.2.2", path = "../mb-core" }
+mb-disk = { version = "1.2.2", path = "../mb-disk" }
+mb-notify = { version = "1.2.2", path = "../mb-notify" }
+mb-planner = { version = "1.2.2", path = "../mb-planner" }
+mb-proto = { version = "1.2.2", path = "../mb-proto" }
+mb-restic = { version = "1.2.2", path = "../mb-restic" }
+mb-db = { version = "1.2.2", path = "../mb-db" }
 zeroize = "1.9.1"
 nix = { version = "0.31.3", features = ["signal", "net", "process", "user", "resource"] }
 
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["test-util"] }
 proptest = "1.9.0"
-mb-agent = { version = "1.2.1", path = "../mb-agent" }
+mb-agent = { version = "1.2.2", path = "../mb-agent" }
 x509-parser = "0.18.1"
-mb-planner = { version = "1.2.1", path = "../mb-planner" }
+mb-planner = { version = "1.2.2", path = "../mb-planner" }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls-no-provider", "cookies", "form", "http2", "stream"] }
 tempfile = "3.27.0"
 time = "0.3.55"

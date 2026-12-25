@@ -225,6 +225,7 @@
     var top = R.useRef(null);
     R.useEffect(function () { if (top.current && top.current.scrollIntoView) top.current.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, []);
     var sel = R.useState(p.include || []), paths = sel[0], setPaths = sel[1], ws2 = R.useState(paths.length ? 'some' : 'all'), what = ws2[0], setWhat = ws2[1];
+    var an = R.useState(false), anyway = an[0], setAnyway = an[1];
     function toggle(x) { setPaths(paths.indexOf(x) >= 0 ? paths.filter(function (y) { return y !== x; }) : paths.filter(function (y) { return y.indexOf(x + '/') !== 0; }).concat([x])); }
     function listSnap(path) { return A.api('/repositories/' + s.repo_id + '/snapshots/' + s.id + '/files?path=' + encodeURIComponent(path || '/')); }
     if (db) return h('div', { ref: top, className: 'mb-span-6' }, h(MB.BentoCard, { span: 12, icon: 'refresh', title: 'Restore database backup', meta: s.short_id, actions: h(MB.Button, { size: 'sm', variant: 'ghost', icon: 'x', 'aria-label': 'Close', onClick: p.onClose }) },
@@ -254,9 +255,10 @@
           : h(F, null, h(window.MBSources.FileTree, { list: listSnap, start: '/', verb: 'Restore', selected: paths, onToggle: toggle }),
             paths.length ? h('div', { className: 'app-chips' }, paths.map(function (x) { return h('span', { key: x, className: 'app-chip' }, x, h('button', { type: 'button', 'aria-label': 'Remove ' + x, onClick: function () { toggle(x); } }, '×')); })) : h('p', { className: 'mb-hint' }, 'Tick what to restore; a ticked folder brings everything below it.'))) : null,
         h('div', { className: 'mb-field' }, h('label', { htmlFor: 'rs-t' }, 'Restore into a new folder on ' + (where === 'agent' && agent ? agent.name : 'the hub')), h('input', { id: 'rs-t', className: 'mb-input', value: target, onChange: function (e) { setTarget(e.target.value); } }), h('span', { className: 'mb-hint' }, 'The folder must not exist yet; nothing is overwritten. Files keep their full path below it.')),
+        where === 'agent' && agent ? null : h(A.Check, { label: 'Restore even if it looks larger than the free space', hint: 'Only for sparse files such as disk images, which take less room than their size. The restore stops before the folder’s file system fills up.', bind: { checked: anyway, onChange: function (e) { setAnyway(e.target.checked); } } }),
         h(A.ActionResult, { action: act }),
         h(MB.Button, { variant: 'primary', icon: 'refresh', disabled: !target || act.state.busy || (what === 'some' && !paths.length), onClick: function () {
-          act.run(A.api('/repositories/' + s.repo_id + '/snapshots/' + s.id + '/restore', { method: 'POST', body: { target: target, agent_id: where === 'agent' && agent ? agent.id : null, include: what === 'some' ? paths : [] } }).then(function (j) { location.hash = 'job/' + j.id; }));
+          act.run(A.api('/repositories/' + s.repo_id + '/snapshots/' + s.id + '/restore', { method: 'POST', body: { target: target, agent_id: where === 'agent' && agent ? agent.id : null, include: what === 'some' ? paths : [], restore_anyway: !(where === 'agent' && agent) && anyway } }).then(function (j) { location.hash = 'job/' + j.id; }));
         } }, what === 'some' ? 'Restore ' + paths.length + ' item' + (paths.length === 1 ? '' : 's') : 'Start restore')))));
   }
 

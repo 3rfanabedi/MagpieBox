@@ -212,6 +212,10 @@ pub struct RestoreReq {
     /// Only these paths of the snapshot (each with what is below it).
     #[serde(default)]
     pub include: Vec<String>,
+    /// Restore even if the files look larger than the free space (sparse
+    /// files such as disk images); the restore still stops before it fills up.
+    #[serde(default)]
+    pub restore_anyway: bool,
 }
 
 pub async fn api_restore(
@@ -231,6 +235,7 @@ pub async fn api_restore(
                 &req.target,
                 req.agent_id.as_deref(),
                 &req.include,
+                req.restore_anyway,
             )
             .await?,
         ),

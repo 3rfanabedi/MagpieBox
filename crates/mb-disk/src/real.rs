@@ -210,7 +210,9 @@ impl RealOps {
             .await
             .map_err(DiskError::io)?;
         let mode = if read_only { "ro" } else { "rw" };
-        let opts = format!("nosuid,nodev,noexec,noatime,{mode}");
+        // nosymfollow: a symlink planted on a disk (taken away and changed)
+        // is never followed, so no write leaves the disk.
+        let opts = format!("nosuid,nodev,noexec,nosymfollow,noatime,{mode}");
         let dir_s = dir.display().to_string();
         run(
             &self.tools.mount,
