@@ -646,7 +646,13 @@
         } }, 'Format disk'))));
   }
 
-  window.MBPages.storage = function StoragePage(p) {
+  /* #storage/<id>; a bare #storage (an old link or a typed address) has no
+     storage to show: open the list instead of asking for /destinations/undefined. */
+  window.MBPages.storage = function StorageRoute(p) {
+    if (!p.route.id) { location.replace('#disks/online'); return null; }
+    return h(StoragePage, p);
+  };
+  function StoragePage(p) {
     var id = p.route.id, load = A.useLoad(['/destinations/' + id, '/repositories']), act = A.useAction();
     var tr = R.useState(null), test = tr[0], setTest = tr[1];
     if (!load.data) return h(DetailFrame, { back: '#disks', backLabel: 'Disks & storage' }, h(MB.BentoCard, Object.assign({ span: 12, title: 'Storage' }, A.cardState(load))));
@@ -676,7 +682,7 @@
         h(A.Table, { cols: ['Source', 'Snapshots', 'Verified'], empty: 'Nothing stored here yet.', rows: repos.map(function (r) {
           return h('tr', { key: r.id }, h('td', null, h('a', { href: '#source/' + r.source_id }, r.source_name)), h('td', { className: 'mb-mono' }, r.snapshots), h('td', null, r.subsets_verified + '/12'));
         }) })));
-  };
+  }
 
   /* A source's VM/container selection in words: ids that are UUIDs
      (XCP-ng, VirtualBox, Hyper-V, VMware) are counted rather than listed. */
