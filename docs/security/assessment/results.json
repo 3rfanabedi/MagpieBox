@@ -1,6 +1,7 @@
 {
  "product": "MagpieBox",
- "version": "1.2.0",
+ "version": "1.2.2",
+ "baseline": "1.2.0",
  "assessed": "2026-12-25",
  "areas": {
   "REC": "Discovery",
@@ -32,7 +33,8 @@
    "title": "Open ports",
    "standards": "ASVS 14.1, WSTG-CONF-01",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "rechecked"
   },
   {
    "id": "REC-02",
@@ -41,7 +43,8 @@
    "title": "Banners",
    "standards": "ASVS 14.3",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "rechecked"
   },
   {
    "id": "REC-03",
@@ -50,7 +53,8 @@
    "title": "Endpoint map",
    "standards": "WSTG-CONF-04/05",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "REC-04",
@@ -59,7 +63,8 @@
    "title": "Public surface",
    "standards": "API1/API2, ASVS 4.1",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "rechecked"
   },
   {
    "id": "REC-05",
@@ -68,7 +73,8 @@
    "title": "Scanner sweep",
    "standards": "WSTG general",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "REC-06",
@@ -77,7 +83,8 @@
    "title": "Setup window",
    "standards": "ASVS 2.3, 14.1",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "TLS-01",
@@ -86,7 +93,8 @@
    "title": "Protocols and ciphers",
    "standards": "ASVS 9.1",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "rechecked"
   },
   {
    "id": "TLS-02",
@@ -95,7 +103,8 @@
    "title": "Certificate chain",
    "standards": "ASVS 9.2, 6.4",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "TLS-03",
@@ -104,7 +113,8 @@
    "title": "Plain HTTP",
    "standards": "ASVS 9.1",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "rechecked"
   },
   {
    "id": "TLS-04",
@@ -113,7 +123,8 @@
    "title": "Agent pins the hub",
    "standards": "ASVS 9.2",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "TLS-05",
@@ -122,7 +133,8 @@
    "title": "Install command",
    "standards": "ASVS 10.3, 14.2",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "TLS-06",
@@ -130,8 +142,9 @@
    "position": "P2",
    "title": "Hub pins hub",
    "standards": "ADR-010, ASVS 9.2",
-   "verdict": "PARTIAL",
-   "date": "2026-12-25"
+   "verdict": "PASS",
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "TLS-07",
@@ -139,8 +152,9 @@
    "position": "P2",
    "title": "Hypervisor and database logins",
    "standards": "ASVS 9.2",
-   "verdict": "PARTIAL",
-   "date": "2026-12-25"
+   "verdict": "PASS",
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "CRY-01",
@@ -149,7 +163,8 @@
    "title": "Algorithms in use",
    "standards": "ASVS 6.2, 2.4",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "CRY-02",
@@ -158,7 +173,8 @@
    "title": "Randomness",
    "standards": "ASVS 6.3, 2.6",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "CRY-03",
@@ -167,7 +183,8 @@
    "title": "Nonce reuse",
    "standards": "ASVS 6.2",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "CRY-04",
@@ -176,7 +193,8 @@
    "title": "Offline guessing cost",
    "standards": "ASVS 2.4, vault threat model",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "CRY-05",
@@ -185,7 +203,8 @@
    "title": "Secrets in memory and dumps",
    "standards": "ASVS 8.3",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "AUTH-01",
@@ -194,7 +213,8 @@
    "title": "Password guessing limit",
    "standards": "ASVS 2.2, API4",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "AUTH-02",
@@ -203,7 +223,8 @@
    "title": "Limit bypass",
    "standards": "ASVS 2.2",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "AUTH-03",
@@ -212,7 +233,8 @@
    "title": "User enumeration",
    "standards": "WSTG-IDNT-04",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "AUTH-04",
@@ -221,7 +243,8 @@
    "title": "Two-factor",
    "standards": "ASVS 2.8",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "AUTH-05",
@@ -229,8 +252,9 @@
    "position": "P1",
    "title": "Two-factor management",
    "standards": "ASVS 2.8, 4.3",
-   "verdict": "FAIL",
-   "date": "2026-12-25"
+   "verdict": "PASS",
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "AUTH-06",
@@ -239,7 +263,8 @@
    "title": "Password rules and change",
    "standards": "ASVS 2.1",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "AUTH-07",
@@ -248,7 +273,8 @@
    "title": "API tokens",
    "standards": "ASVS 2.10, 3.5",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "AUTH-08",
@@ -257,7 +283,8 @@
    "title": "Default and leftover accounts",
    "standards": "ASVS 2.5",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "SES-01",
@@ -266,7 +293,8 @@
    "title": "Cookie",
    "standards": "ASVS 3.4",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "rechecked"
   },
   {
    "id": "SES-02",
@@ -275,7 +303,8 @@
    "title": "Lifetime and logout",
    "standards": "ASVS 3.3",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "SES-03",
@@ -283,8 +312,9 @@
    "position": "P1",
    "title": "Fixation",
    "standards": "ASVS 3.2",
-   "verdict": "FAIL",
-   "date": "2026-12-25"
+   "verdict": "PASS",
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "SES-04",
@@ -293,7 +323,8 @@
    "title": "CSRF",
    "standards": "ASVS 4.2, 13.2",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "rechecked"
   },
   {
    "id": "SES-05",
@@ -302,7 +333,8 @@
    "title": "Event stream",
    "standards": "ASVS 13.1",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "WEB-01",
@@ -311,7 +343,8 @@
    "title": "Security headers",
    "standards": "ASVS 14.4",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "rechecked"
   },
   {
    "id": "WEB-02",
@@ -320,7 +353,8 @@
    "title": "Stored XSS",
    "standards": "ASVS 5.3, WSTG-INPV-02",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "rechecked"
   },
   {
    "id": "WEB-03",
@@ -329,7 +363,8 @@
    "title": "Reflected and DOM XSS",
    "standards": "ASVS 5.3",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "rechecked"
   },
   {
    "id": "WEB-04",
@@ -338,7 +373,8 @@
    "title": "Clickjacking and open redirect",
    "standards": "ASVS 14.4, 5.1",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "rechecked"
   },
   {
    "id": "WEB-05",
@@ -347,7 +383,8 @@
    "title": "Client storage",
    "standards": "ASVS 8.2",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "WEB-06",
@@ -356,7 +393,8 @@
    "title": "Front-end supply",
    "standards": "ASVS 14.2",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "AUTHZ-01",
@@ -365,7 +403,8 @@
    "title": "Role matrix",
    "standards": "ASVS 4.1, API5",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "rechecked"
   },
   {
    "id": "AUTHZ-02",
@@ -374,7 +413,8 @@
    "title": "Object level",
    "standards": "API1",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "rechecked"
   },
   {
    "id": "AUTHZ-03",
@@ -383,7 +423,8 @@
    "title": "Privilege escalation",
    "standards": "API3, API5",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "AUTHZ-04",
@@ -391,8 +432,9 @@
    "position": "P1",
    "title": "Reads that are secrets",
    "standards": "ASVS 4.1, 8.3",
-   "verdict": "FAIL",
-   "date": "2026-12-25"
+   "verdict": "PASS",
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "AUTHZ-05",
@@ -401,7 +443,8 @@
    "title": "Restore as a privilege",
    "standards": "ASVS 4.1",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "API-01",
@@ -410,7 +453,8 @@
    "title": "Injection: SQL",
    "standards": "ASVS 5.3",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "API-02",
@@ -418,8 +462,9 @@
    "position": "P1",
    "title": "Injection: commands and arguments",
    "standards": "ASVS 5.3, 12.3",
-   "verdict": "FAIL",
-   "date": "2026-12-25"
+   "verdict": "PASS",
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "API-03",
@@ -428,7 +473,8 @@
    "title": "Path traversal",
    "standards": "ASVS 12.3",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "API-04",
@@ -436,8 +482,9 @@
    "position": "P1",
    "title": "SSRF through storage and tests",
    "standards": "API7, ASVS 12.6",
-   "verdict": "FAIL",
-   "date": "2026-12-25"
+   "verdict": "PASS",
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "API-05",
@@ -446,7 +493,8 @@
    "title": "Input limits",
    "standards": "API4, ASVS 13.1",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "API-06",
@@ -455,7 +503,8 @@
    "title": "Methods and content types",
    "standards": "ASVS 13.2, 14.5",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "API-07",
@@ -464,7 +513,8 @@
    "title": "Errors",
    "standards": "ASVS 7.4",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "API-08",
@@ -473,7 +523,8 @@
    "title": "Fuzz the parsers",
    "standards": "ASVS 5.1",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "rechecked"
   },
   {
    "id": "API-09",
@@ -481,8 +532,9 @@
    "position": "P1",
    "title": "Race conditions",
    "standards": "WSTG-BUSL-07",
-   "verdict": "FAIL",
-   "date": "2026-12-25"
+   "verdict": "PASS",
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "AGT-01",
@@ -491,7 +543,8 @@
    "title": "Enrolment token",
    "standards": "ASVS 2.3",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "AGT-02",
@@ -500,7 +553,8 @@
    "title": "Unauthenticated agent port",
    "standards": "API2",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "AGT-03",
@@ -509,7 +563,8 @@
    "title": "Agent identity",
    "standards": "ASVS 2.10",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "AGT-04",
@@ -518,7 +573,8 @@
    "title": "One agent against another",
    "standards": "API1",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "AGT-05",
@@ -527,7 +583,8 @@
    "title": "Relay scope",
    "standards": "API1, ransomware resistance",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "AGT-06",
@@ -536,7 +593,8 @@
    "title": "Hostile agent input",
    "standards": "ASVS 5.1, API8",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "AGT-07",
@@ -544,8 +602,9 @@
    "position": "P2",
    "title": "Hostile hub input to the agent",
    "standards": "ASVS 4.1, 10.2",
-   "verdict": "PARTIAL",
-   "date": "2026-12-25"
+   "verdict": "PASS",
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "AGT-08",
@@ -553,8 +612,9 @@
    "position": "P3",
    "title": "Agent on its machine",
    "standards": "ASVS 14.1, 10.3",
-   "verdict": "PARTIAL",
-   "date": "2026-12-25"
+   "verdict": "PASS",
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "AGT-09",
@@ -563,7 +623,8 @@
    "title": "Dump and snapshot leftovers",
    "standards": "ASVS 8.3",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "AGT-10",
@@ -571,8 +632,9 @@
    "position": "P2",
    "title": "Upgrade channel",
    "standards": "ASVS 10.3",
-   "verdict": "PARTIAL",
-   "date": "2026-12-25"
+   "verdict": "PASS",
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "PEER-01",
@@ -581,7 +643,8 @@
    "title": "Pairing",
    "standards": "ADR-010, ASVS 2.3",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "PEER-02",
@@ -589,8 +652,10 @@
    "position": "P2",
    "title": "Partner link limits",
    "standards": "API1, API5",
-   "verdict": "PARTIAL",
-   "date": "2026-12-25"
+   "verdict": "PASS",
+   "date": "2026-12-25",
+   "basis": "live",
+   "history": "Failed on 1.2.1: parallel uploads passed the partner quota check together (F-017; 18 of 20). Fixed in 1.2.2, verified live."
   },
   {
    "id": "PEER-03",
@@ -599,7 +664,8 @@
    "title": "Organisation link levels",
    "standards": "ASVS 4.1",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "PEER-04",
@@ -607,8 +673,10 @@
    "position": "P2",
    "title": "Hostile linked hub",
    "standards": "ASVS 5.1, API8",
-   "verdict": "PARTIAL",
-   "date": "2026-12-25"
+   "verdict": "PASS",
+   "date": "2026-12-25",
+   "basis": "live",
+   "history": "Failed on 1.2.1: a hostile partner's inventory stalled the hub for 15 minutes and could name another site (F-019). Fixed in 1.2.2, verified live."
   },
   {
    "id": "PEER-05",
@@ -617,7 +685,8 @@
    "title": "Relay between hubs",
    "standards": "API1",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "PEER-06",
@@ -626,7 +695,8 @@
    "title": "Unlink and stolen secret",
    "standards": "ASVS 2.10",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "PEER-07",
@@ -635,7 +705,8 @@
    "title": "The other hub's hub-backup",
    "standards": "ADR-011",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "VAULT-01",
@@ -644,7 +715,8 @@
    "title": "File modes",
    "standards": "ASVS 8.1, 14.1",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "rechecked"
   },
   {
    "id": "VAULT-02",
@@ -653,7 +725,8 @@
    "title": "Plain-text secrets on disk",
    "standards": "ASVS 8.3, 2.10",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "VAULT-03",
@@ -662,7 +735,8 @@
    "title": "Auto-unlock honesty",
    "standards": "Vault threat model",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "VAULT-04",
@@ -671,7 +745,8 @@
    "title": "Passphrase-only mode",
    "standards": "ASVS 6.4",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "VAULT-05",
@@ -680,7 +755,8 @@
    "title": "Lock, unlock, change passphrase",
    "standards": "ASVS 2.2",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "VAULT-06",
@@ -689,7 +765,8 @@
    "title": "Recovery code and kit",
    "standards": "ASVS 6.4, 8.2",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "DATA-01",
@@ -698,7 +775,8 @@
    "title": "Backups are encrypted",
    "standards": "ASVS 6.1, 8.1",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "DATA-02",
@@ -707,7 +785,8 @@
    "title": "What sits beside the repositories",
    "standards": "ADR-011",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "DATA-03",
@@ -716,7 +795,8 @@
    "title": "Tamper detection",
    "standards": "ASVS 8.1, 10.3",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "DATA-04",
@@ -725,7 +805,8 @@
    "title": "Stolen disk or storage account",
    "standards": "Vault threat model",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "DATA-05",
@@ -733,8 +814,9 @@
    "position": "P3",
    "title": "Storage credentials in use",
    "standards": "ASVS 8.3",
-   "verdict": "PARTIAL",
-   "date": "2026-12-25"
+   "verdict": "PASS",
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "DATA-06",
@@ -743,7 +825,8 @@
    "title": "Retention and deletion",
    "standards": "ASVS 4.1, plan B.9",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "RST-01",
@@ -752,7 +835,8 @@
    "title": "Restore target safety",
    "standards": "ASVS 12.3",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "RST-02",
@@ -760,8 +844,10 @@
    "position": "P3",
    "title": "Malicious backup content",
    "standards": "ASVS 12.3, 5.3",
-   "verdict": "FAIL",
-   "date": "2026-12-25"
+   "verdict": "PASS",
+   "date": "2026-12-25",
+   "basis": "live",
+   "history": "Failed on 1.2.1: a restore could still fill the disk (F-013 reopened) and a setuid file failed the whole restore (F-018). Fixed in 1.2.2, verified live on the published build."
   },
   {
    "id": "RST-03",
@@ -770,7 +856,8 @@
    "title": "Hub rebuild input",
    "standards": "Review phase 9",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "RST-04",
@@ -778,8 +865,9 @@
    "position": "P3",
    "title": "Database and guest restore",
    "standards": "ASVS 5.3",
-   "verdict": "PARTIAL",
-   "date": "2026-12-25"
+   "verdict": "PASS",
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "HOST-01",
@@ -788,7 +876,8 @@
    "title": "Service sandbox",
    "standards": "CIS, ASVS 14.1",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "rechecked"
   },
   {
    "id": "HOST-02",
@@ -797,7 +886,8 @@
    "title": "From service to host",
    "standards": "ASVS 14.1",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "HOST-03",
@@ -806,7 +896,8 @@
    "title": "Local unprivileged user",
    "standards": "ASVS 8.1",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "HOST-04",
@@ -815,7 +906,8 @@
    "title": "Child processes",
    "standards": "Project rule \"light and leak-free\"",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "rechecked"
   },
   {
    "id": "HOST-05",
@@ -823,8 +915,10 @@
    "position": "P3",
    "title": "USB attack surface",
    "standards": "ASVS 12.4, ADR-004",
-   "verdict": "PARTIAL",
-   "date": "2026-12-25"
+   "verdict": "PASS",
+   "date": "2026-12-25",
+   "basis": "live",
+   "history": "Failed on 1.2.1: symlinks planted on a USB disk or an NFS share moved backups onto the hub (F-020). Fixed in 1.2.2, verified live on the published build."
   },
   {
    "id": "HOST-06",
@@ -833,7 +927,8 @@
    "title": "Allow rules",
    "standards": "Plan B.9",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "HOST-07",
@@ -842,7 +937,8 @@
    "title": "Logs",
    "standards": "ASVS 7.1",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "HOST-08",
@@ -851,7 +947,8 @@
    "title": "OS baseline",
    "standards": "CIS",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "SUP-01",
@@ -859,8 +956,9 @@
    "position": "—",
    "title": "Dependencies",
    "standards": "ASVS 14.2",
-   "verdict": "FAIL",
-   "date": "2026-12-25"
+   "verdict": "PASS",
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "SUP-02",
@@ -869,7 +967,8 @@
    "title": "Static analysis",
    "standards": "ASVS 10.2",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "SUP-03",
@@ -878,7 +977,8 @@
    "title": "Secrets in the repository",
    "standards": "ASVS 14.3",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "SUP-04",
@@ -887,7 +987,8 @@
    "title": "Release integrity",
    "standards": "ASVS 10.3",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "rechecked"
   },
   {
    "id": "SUP-05",
@@ -896,7 +997,8 @@
    "title": "`install.sh`",
    "standards": "ASVS 14.2",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "rechecked"
   },
   {
    "id": "SUP-06",
@@ -905,7 +1007,8 @@
    "title": "ISO",
    "standards": "ASVS 14.1",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "SUP-07",
@@ -914,7 +1017,8 @@
    "title": "CI and release pipeline",
    "standards": "ASVS 14.2",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "SUP-08",
@@ -923,7 +1027,8 @@
    "title": "Windows installer",
    "standards": "ASVS 10.3",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "SUP-09",
@@ -931,8 +1036,9 @@
    "position": "—",
    "title": "Reproducibility",
    "standards": "ASVS 14.2",
-   "verdict": "PARTIAL",
-   "date": "2026-12-25"
+   "verdict": "PASS",
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "OUT-01",
@@ -940,8 +1046,9 @@
    "position": "P1",
    "title": "Webhook and push channels",
    "standards": "API7, ASVS 13.2",
-   "verdict": "FAIL",
-   "date": "2026-12-25"
+   "verdict": "PASS",
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "OUT-02",
@@ -950,7 +1057,8 @@
    "title": "Secrets in notifications",
    "standards": "ASVS 8.3",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "OUT-03",
@@ -959,7 +1067,8 @@
    "title": "Heartbeat",
    "standards": "—",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "OUT-04",
@@ -968,7 +1077,8 @@
    "title": "`/metrics`",
    "standards": "ASVS 14.3",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "LOG-01",
@@ -977,7 +1087,8 @@
    "title": "Audit coverage",
    "standards": "ASVS 7.1, 7.2",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "LOG-02",
@@ -986,7 +1097,8 @@
    "title": "Audit integrity",
    "standards": "ASVS 7.3",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "LOG-03",
@@ -995,7 +1107,8 @@
    "title": "Address in logs",
    "standards": "ASVS 7.1",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "MON-01",
@@ -1003,8 +1116,9 @@
    "position": "P1",
    "title": "OTLP export",
    "standards": "API7, ASVS 9.2",
-   "verdict": "FAIL",
-   "date": "2026-12-25"
+   "verdict": "PASS",
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "MON-02",
@@ -1013,7 +1127,8 @@
    "title": "Syslog over TLS",
    "standards": "ASVS 9.2",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "MON-03",
@@ -1021,8 +1136,9 @@
    "position": "P1",
    "title": "SNMP traps",
    "standards": "ASVS 5.3, ASVS 9.2",
-   "verdict": "FAIL",
-   "date": "2026-12-25"
+   "verdict": "PASS",
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "MON-04",
@@ -1031,7 +1147,8 @@
    "title": "Chat channels and status snapshot",
    "standards": "ASVS 8.3, API8",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "SAFE-01",
@@ -1040,7 +1157,8 @@
    "title": "Destructive actions need intent",
    "standards": "Plan B.9, ASVS 4.1",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "SAFE-02",
@@ -1049,7 +1167,8 @@
    "title": "Ransomware view",
    "standards": "Threat model",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "DOS-01",
@@ -1057,8 +1176,9 @@
    "position": "P0",
    "title": "Slow and many connections",
    "standards": "API4",
-   "verdict": "FAIL",
-   "date": "2026-12-25"
+   "verdict": "PASS",
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "DOS-02",
@@ -1066,8 +1186,9 @@
    "position": "P0",
    "title": "Expensive unauthenticated work",
    "standards": "API4",
-   "verdict": "FAIL",
-   "date": "2026-12-25"
+   "verdict": "PASS",
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "DOS-03",
@@ -1076,7 +1197,8 @@
    "title": "Expensive signed-in work",
    "standards": "API4",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   },
   {
    "id": "DOS-04",
@@ -1084,8 +1206,9 @@
    "position": "P2",
    "title": "Disk filling",
    "standards": "API4",
-   "verdict": "PARTIAL",
-   "date": "2026-12-25"
+   "verdict": "PASS",
+   "date": "2026-12-25",
+   "basis": "live"
   },
   {
    "id": "DOS-05",
@@ -1094,7 +1217,8 @@
    "title": "Resource leaks",
    "standards": "Project rule",
    "verdict": "PASS",
-   "date": "2026-12-25"
+   "date": "2026-12-25",
+   "basis": "standing"
   }
  ],
  "findings": [
@@ -1117,7 +1241,7 @@
    "title": "hub.db file mode not set to 0600 explicitly (0700 directory protects it)",
    "severity": "Informational",
    "cvss": "-",
-   "status": "open"
+   "status": "open (0600 on installed hubs through the unit's umask; set explicitly on main)"
   },
   {
    "id": "F-004",
@@ -1145,70 +1269,98 @@
    "title": "Session cookie not renewed at the two-factor step",
    "severity": "Medium",
    "cvss": "4.2",
-   "status": "open"
+   "status": "fixed in 1.2.1"
   },
   {
    "id": "F-008",
    "title": "Viewers can read secrets carried inside URLs (webhook URL, ntfy topic, OTLP endpoint, error texts)",
    "severity": "Medium",
    "cvss": "5.4",
-   "status": "open"
+   "status": "fixed in 1.2.1"
   },
   {
    "id": "F-009",
    "title": "Two-factor can be turned off with the password alone; password checks not rate-limited",
    "severity": "Medium",
    "cvss": "4.2",
-   "status": "open"
+   "status": "fixed in 1.2.1"
   },
   {
    "id": "F-010",
    "title": "SNMP trap target can inject snmptrap options",
    "severity": "Low",
    "cvss": "2.7",
-   "status": "open"
+   "status": "fixed in 1.2.1"
   },
   {
    "id": "F-011",
    "title": "Outgoing calls accept internal addresses, endpoint-chosen paths and follow redirects",
    "severity": "Medium",
    "cvss": "5.5",
-   "status": "open"
+   "status": "fixed in 1.2.1"
   },
   {
    "id": "F-012",
    "title": "Known-vulnerable dependencies (18 RustSec advisories) and an old bundled restic",
    "severity": "Medium",
    "cvss": "4.8",
-   "status": "open"
+   "status": "fixed in 1.2.1"
   },
   {
    "id": "F-013",
    "title": "A restore can fill the hub's disk (sparse files, no space check)",
    "severity": "Low",
    "cvss": "3.5",
-   "status": "open"
+   "status": "fixed in 1.2.2 (reopened in 1.2.1)"
   },
   {
    "id": "F-014",
    "title": "Slow or many connections make the hub unusable (no connection limits or timeouts)",
    "severity": "High",
    "cvss": "7.5",
-   "status": "open"
+   "status": "fixed in 1.2.1"
   },
   {
    "id": "F-015",
    "title": "Parallel sign-in attempts exhaust memory; the hub is OOM-killed",
    "severity": "High",
    "cvss": "7.5",
-   "status": "open"
+   "status": "fixed in 1.2.1"
   },
   {
    "id": "F-016",
    "title": "One two-factor code can be used several times at once (race)",
    "severity": "Medium",
    "cvss": "4.2",
-   "status": "open"
+   "status": "fixed in 1.2.1"
+  },
+  {
+   "id": "F-017",
+   "title": "Parallel uploads from a linked hub could pass its shared-storage quota",
+   "severity": "Medium",
+   "cvss": "6.5",
+   "status": "fixed in 1.2.2"
+  },
+  {
+   "id": "F-018",
+   "title": "A restore with a setuid file the target refuses was reported as failed",
+   "severity": "Low",
+   "cvss": "3.5",
+   "status": "fixed in 1.2.2"
+  },
+  {
+   "id": "F-019",
+   "title": "A linked hub could stall this hub with its inventory, or name another site",
+   "severity": "Medium",
+   "cvss": "5.5",
+   "status": "fixed in 1.2.2"
+  },
+  {
+   "id": "F-020",
+   "title": "Symlinks on a USB disk or NFS share could move backups off it, onto the hub",
+   "severity": "Medium",
+   "cvss": "5.0",
+   "status": "fixed in 1.2.2"
   }
  ]
 }

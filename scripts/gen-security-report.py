@@ -24,9 +24,23 @@ C = Counter(t["verdict"] for t in TESTS)
 PASS, PART, FAIL = C["PASS"], C["PARTIAL"], C["FAIL"]
 assert PASS + PART + FAIL == N, "unexpected verdict in results.json"
 PCT = round(100 * PASS / N)
+# How each verdict was reached in this round (results.json "basis"):
+# live = run again by hand on this version, rechecked = repeated by script
+# on the published build, standing = carried from the full baseline run.
+BASELINE = DATA.get("baseline", VERSION)
+BASIS = Counter(t.get("basis", "standing") for t in TESTS)
+LIVE, RECHECKED, STANDING = BASIS["live"], BASIS["rechecked"], BASIS["standing"]
+COVERAGE = (f"{LIVE} tests were run again by hand on {VERSION} (or its release build), "
+            f"{RECHECKED} more were repeated by script on the published {VERSION}, and "
+            f"{STANDING} stand from the full {BASELINE} assessment: they passed there, and "
+            f"the changes since were reviewed for each of them." if STANDING
+            else f"All {N} tests were run on {VERSION}.") if LIVE + RECHECKED else ""
+ROUND_FIXED = [t for t in TESTS if t.get("history")]
+NONPASS_LINE = (f"{FAIL} failed and {PART} are partial; each is listed below with the reason."
+                if FAIL + PART else f"None failed and none is partial on {VERSION}.")
 
 def open_count(sev):
-    return sum(f["severity"] == sev and f["status"] == "open" for f in FINDINGS)
+    return sum(f["severity"] == sev and f["status"].startswith("open") for f in FINDINGS)
 
 
 CRIT, HIGH, MED, LOW = (open_count(s) for s in ("Critical", "High", "Medium", "Low"))
@@ -192,7 +206,7 @@ GUARANTEES = [
     ("Hardened sign-in", "Per-address lockout that ignores spoofed headers, equalised timing against user enumeration, and a wrong vault passphrase locked out after 5 tries."),
     ("A hacked service cannot take the host", "Code running with the hub's own sandbox could not write system folders, mount, change kernel settings or create user namespaces: disk work is done by a small helper that checks every request."),
     ("Leak-free under load", "28 backups, 8 of them cancelled mid-run, left no child process, no open file and no memory growth behind; 400 open event streams did not slow the admin."),
-    ("Safe restores", "Restores never overwrite: existing folders and databases are refused, replacing a database needs its name typed and keeps the old one."),
+    ("Safe restores", "Restores never overwrite: existing folders and databases are refused, replacing a database needs its name typed and keeps the old one, and a restore that would not fit is refused before it writes anything."),
 ]
 ATTACKS = [
     ("On-path attacker", "Agent traffic was redirected to an imposter with a certificate the machine itself trusted. The pin refused it."),
@@ -202,11 +216,17 @@ ATTACKS = [
     ("Unlinked partner", "Removing a partner hub made both link secrets useless at once."),
     ("Escape from the service", "A shell with the hub's sandbox tried system folders, mounts, kernel settings and user namespaces. Every attempt was blocked."),
     ("Scanner sweep", "nuclei (all templates) and nikto found only the documented self-signed certificate."),
-    ("Connection and sign-in floods", "These did hurt: slow connections made the hub unusable while they lasted, and a burst of parallel sign-ins crashed it. Both are open high findings (F-014, F-015)."),
+    ("Connection and sign-in floods", "Hundreds of slow connections and 300 sign-ins at the same moment: the web UI and agent port kept answering in a tenth of a second and memory stayed bounded (fixed in 1.2.1: F-014, F-015)."),
+    ("Hostile partner hub", "A fake partner holding the real link key answered with 200,000 storages, huge names and another site's id. Before 1.2.2 it stalled the hub; now it is refused in under 3 seconds (F-019)."),
+    ("Tampered disk, hostile file server", "Symlinks planted on a registered USB disk and on an NFS share tried to steer backups onto the hub itself. Before 1.2.2 they worked; now every disk and share is mounted so no link is followed (F-020)."),
+    ("Cloned and look-alike disks", "Crafted partition tables, HTML and escape codes in labels, a copy under another serial and two disks with one identity: never mounted for writing, shown as text, flagged or quarantined."),
 ]
 NUM_WORD = {9: "Nine", 10: "Ten", 11: "Eleven", 12: "Twelve"}.get(len(GUARANTEES), str(len(GUARANTEES)))
-SEVERITY_LINE = (f"Open findings: {CRIT} critical, {HIGH} high, {MED} medium, {LOW} low (listed below)."
-                 if CRIT + HIGH + MED + LOW else "No open finding.")
+INFO_OPEN = sum(f["status"].startswith("open") and f["severity"].startswith("Informational") for f in FINDINGS)
+SEVERITY_LINE = (f"Open findings: {CRIT} critical, {HIGH} high, {MED} medium, {LOW} low (see the findings table)."
+                 if CRIT + HIGH + MED + LOW else
+                 "No open critical, high, medium or low finding" + (
+                     f"; {INFO_OPEN} informational item{'s' if INFO_OPEN > 1 else ''} open (see the findings table)." if INFO_OPEN else "."))
 CLASS = {"PASS": "pass", "PARTIAL": "part", "FAIL": "fail"}
 
 # ---------- the web report
@@ -240,7 +260,12 @@ f_rows = "".join(
     for f in FINDINGS)
 open_rows = "".join(
     f'<tr><td>{E(t["id"])}</td><td>{E(t["title"])}</td><td><span class="pill {CLASS[t["verdict"]]}">{t["verdict"]}</span></td></tr>'
-    for t in TESTS if t["verdict"] != "PASS")
+    for t in TESTS if t["verdict"] != "PASS") or f'<tr><td colspan="3">None: every test passes on {E(VERSION)}.</td></tr>'
+fixed_rows = "".join(
+    f'<tr><td>{E(t["id"])}</td><td>{E(t["title"])}</td><td>{E(t["history"])}</td></tr>' for t in ROUND_FIXED)
+round_html = (f'<section><h2>How this round was run</h2><p class="sub">{E(COVERAGE)}</p>'
+              + (f'<div class="panel"><h3 style="margin-top:0">Failed during this round, fixed before release</h3><table><tr><th>Test</th><th>What</th><th>What happened</th></tr>{fixed_rows}</table></div>' if ROUND_FIXED else "")
+              + '</section>') if COVERAGE else ""
 
 PAGE = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{E(PRODUCT)} Security Assurance</title>
@@ -284,12 +309,13 @@ footer{{padding:36px 0 60px;color:var(--mut);font-size:14px}}
 <header class="hero"><div class="wrap top"><div>
 <div class="eyebrow">Security assurance · {E(VERSION)} · {E(DATE)}</div>
 <h1>We attacked our own backups. <span>Here is what held.</span></h1>
-<p class="lead">{N} tests across {len(AREAS)} areas, from the network edge to the backup files on disk, mapped to the OWASP, NIST and CIS standards. {PASS} passed. The {FAIL+PART} that did not are listed below, in full.</p></div>
+<p class="lead">{N} tests across {len(AREAS)} areas, from the network edge to the backup files on disk, mapped to the OWASP, NIST and CIS standards. {PASS} passed. {"The " + str(FAIL+PART) + " that did not are listed below, in full." if FAIL+PART else "Everything that failed on the way is listed below, with its fix."}</p></div>
 {ring_svg(300,"ring")}</div>
 <div class="wrap"><div class="stats">
 <div class="stat"><b>{N}</b><span>tests run</span></div><div class="stat"><b>{CRIT+HIGH}</b><span>critical or high findings open</span></div>
 <div class="stat"><b>{len(AREAS)}</b><span>areas, hub to backup files</span></div><div class="stat"><b>{len(asvs)}</b><span>ASVS chapters touched</span></div></div></div></header>
 <main class="wrap">
+{round_html}
 <section><h2>What held under attack</h2><p class="sub">{NUM_WORD} guarantees, each proven by a test rather than assumed.</p><div class="grid">{g_cards}</div></section>
 <section><h2>The attacks we ran</h2><p class="sub">Run against throwaway hubs. The working system was only read, never attacked.</p><div class="grid">{a_cards}</div></section>
 <section><h2>Results by area</h2><p class="sub"><span class="pill pass">pass</span> <span class="pill part">partial</span> <span class="pill fail">fail</span></p><div class="panel">{area_rows}</div></section>
@@ -311,6 +337,16 @@ out.mkdir(parents=True, exist_ok=True)
 # the web report says, the pictures as SVG files.
 def md_guarantees():
     return "\n".join(f"{i}. **{t}.** {d}" for i, (t, d) in enumerate(GUARANTEES, 1))
+
+
+def md_round():
+    if not COVERAGE:
+        return ""
+    out = f"## How this round was run\n\n{COVERAGE}\n\n"
+    if ROUND_FIXED:
+        out += ("Failed during this round and fixed before the release:\n\n| Test | What | What happened |\n|---|---|---|\n"
+                + "\n".join(f"| {t['id']} | {t['title']} | {t['history']} |" for t in ROUND_FIXED) + "\n\n")
+    return out
 
 
 def md_attacks():
@@ -351,14 +387,14 @@ MD = f"""# Security assurance results — {PRODUCT} {VERSION}
 
 ![security assessment](docs/security/assets/badge.svg)
 
-**{PASS} of {N} security tests passed** ({PCT}%). {FAIL} failed and {PART} are partial; each is listed below with the reason.
+**{PASS} of {N} security tests passed** ({PCT}%). {NONPASS_LINE}
 {SEVERITY_LINE} Assessed {DATE}.
 
 <p align="center"><img src="docs/security/assets/score-ring.svg" width="260" alt="{PASS} of {N} tests passed"></p>
 
 > **What this is.** An AI-assisted self-assessment run against throwaway hubs, agents and a linked second site, with read-only access to the working system. It is evidence mapped to the standards below. It is **not** an independent third-party audit or a certification, and it applies to version {VERSION} only. A one-page web version for printing or a website is in `docs/security/assurance/index.html` (download it and open it in a browser).
 
-## What held under attack
+{md_round()}## What held under attack
 
 {NUM_WORD} guarantees, each proven by a test rather than assumed.
 
@@ -380,7 +416,7 @@ Run against throwaway hubs. The working system was only read, never attacked.
 | OWASP WSTG | Web and API test methods | {len(set(t["id"] for v in wstg.values() for t in v))} tests cite a WSTG id ({len(wstg)} categories); the rest cite ASVS or API Top 10 |
 | OWASP API Security Top 10 (2023) | API risks | {len(api)} of 10 risks have a dedicated test |
 | NIST SP 800-115 | Order of work: plan, discover, attack, report | followed as the method |
-| CIS Benchmark for Debian + `systemd-analyze security` + `lynis` | Host hardening | host phase, lynis index 65/100 on the throwaway hub |
+| CIS Benchmark for Debian + `systemd-analyze security` + `lynis` | Host hardening | host phase, lynis index 65/100 on the {BASELINE} throwaway hub |
 | CVSS 3.1 | Scoring findings | all findings |
 
 ## Results by area
@@ -401,7 +437,7 @@ Run against throwaway hubs. The working system was only read, never attacked.
 
 | Test | What | Result |
 |---|---|---|
-""" + "\n".join(f"| {t['id']} | {t['title']} | {t['verdict']} |" for t in TESTS if t["verdict"] != "PASS") + f"""
+""" + ("\n".join(f"| {t['id']} | {t['title']} | {t['verdict']} |" for t in TESTS if t["verdict"] != "PASS") or f"| — | None: every test passes on {VERSION} | — |") + f"""
 
 | Finding | Title | Severity | Status |
 |---|---|---|---|
