@@ -1,0 +1,17 @@
+# gitleaks configuration: the default rules, plus reviewed false positives.
+# Matched by content, not by commit, so they survive history changes.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Made-up credentials in tests (not real secrets)"
+paths = ['''^crates/[^/]+/tests/''']
+regexes = [
+  '''R0UT1NGKEY0123456789abcdefABCDEF''',
+  '''vkaccesskey01,vksecretkey0123456789''',
+]
+
+[[allowlists]]
+description = "Doc comment naming the OpenSSH PEM header; no key material"
+paths = ['''^crates/mb-hub/src/sshkey\.rs$''']
+regexes = ['''OPENSSH PRIVATE KEY-----…''']

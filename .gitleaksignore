@@ -1,5 +1,0 @@
-# Known false positives (reviewed). Format: <commit>:<file>:<rule>:<line>.
-# Not a key: a doc comment naming the OpenSSH PEM header, which the scanner
-# joined with the END marker the code writes. The markers are built from
-# pieces since; no key material was ever in the repository.
-148f660a625d9e99cc61b9f536ddc83c08620edf:crates/mb-hub/src/sshkey.rs:private-key:17

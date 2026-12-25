@@ -1,0 +1,76 @@
+name: Bug report
+description: Something does not work as the documentation says.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. **Security problems go to
+        [Report a vulnerability](https://github.com/3rfanabedi/MagpieBox/security/advisories/new), not here.**
+        Before posting logs, remove passwords, tokens, keys and anything else private.
+  - type: input
+    id: version
+    attributes:
+      label: MagpieBox version
+      description: Output of `mbctl --version` on the hub (and the agent version if an agent is involved).
+      placeholder: mbctl 1.2.2
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How is the hub installed?
+      options:
+        - install.sh
+        - Installer ISO
+        - Built from source
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: Debian 13 amd64
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Web UI
+        - Backup jobs
+        - Restore
+        - USB disks
+        - Online storage (NFS, SMB, SFTP, S3, rclone, ...)
+        - Agents (Linux)
+        - Agents (Windows)
+        - Databases or hypervisors
+        - Linked hubs
+        - Notifications and monitoring
+        - Install or upgrade
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: "`journalctl -u mb-hub --since '-1h'` on the hub, or the job log from the web UI. Secrets removed."
+      render: text

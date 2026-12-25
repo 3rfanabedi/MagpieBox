@@ -1,0 +1,16 @@
+# Security updates only: Dependabot opens a pull request when a dependency
+# has a known vulnerability (enable "Dependabot security updates" in the
+# repository settings). open-pull-requests-limit 0 turns off routine
+# version updates; security updates are not affected by it.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0

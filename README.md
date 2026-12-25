@@ -210,7 +210,7 @@ Network and cloud storage (`[connections]` in `hub.toml`):
 | NFS / SMB, mounted by MagpieBox per job | `apt install nfs-common` / `cifs-utils` |
 | SFTP | OpenSSH client (`ssh`, `ssh-keygen`, `ssh-keyscan`) |
 | rest-server, S3, B2, Azure, GCS | nothing (restic speaks them) |
-| Nextcloud / ownCloud / WebDAV, Google Drive, OneDrive, other rclone remotes; any storage used as a *source* | upstream rclone 1.75.2 or newer in `/usr/local/bin/rclone` (Debian's 1.60 is too old); sources also need FUSE (`fuse3`) |
+| Nextcloud / ownCloud / WebDAV, Google Drive, OneDrive, other rclone remotes; any storage used as a *source* | upstream rclone in `/usr/local/bin/rclone`, 1.76.1 or newer recommended (1.75.2 is the minimum; Debian's 1.60 is too old); sources also need FUSE (`fuse3`) |
 
 Install rclone from <https://rclone.org/downloads/> (check the archive
 against its `SHA256SUMS`). Passwords, keys and tokens are kept in the vault
@@ -232,7 +232,7 @@ elsewhere, add a `ReadWritePaths=` (see the comment in the unit file).
 | `crates/mb-hub` | Hub server; web app in `crates/mb-hub/ui` (MagpieBox design system, see its README); setup and sign-in pages in `crates/mb-hub/templates` |
 | `crates/mb-agent` | Agent for source servers |
 | `crates/mbctl` | Admin CLI |
-| `docs/` | Plan, decision log, ADRs, spike notes, phase reports, security notes |
+| `docs/` | User guides, architecture decisions (ADRs), monitoring, security assessment |
 | `packaging/` | Install script, systemd units, example configuration, Windows installer |
 | `scripts/` | Demo and helper scripts |
 | `spikes/` | Throwaway spike code (not part of the product workspace) |
@@ -248,7 +248,14 @@ cargo test --workspace
 cargo deny check        # licences, RustSec advisories, sources
 ```
 
-The CI workflow (started by hand) runs the same checks on amd64 and arm64, plus a gitleaks secret scan.
+The CI workflow runs the same checks on amd64 and arm64, plus a gitleaks secret scan.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome: see
+[CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md).
+Report security problems privately, as described in [SECURITY.md](SECURITY.md).
+What changed in each release: [CHANGELOG.md](CHANGELOG.md).
 
 ## Licence
 

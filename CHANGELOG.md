@@ -1,0 +1,169 @@
+# Changelog
+
+All notable changes to MagpieBox. Each release lists what changed, what to
+do before upgrading, and whether agents and linked hubs need upgrading too.
+
+Versions follow [Semantic Versioning](https://semver.org/). Releases before
+1.2.0 predate the public repository and are not listed here.
+
+## Unreleased
+
+- API tokens now start with `mbt_` and setup tokens with `mbs_`. Tokens
+  created earlier keep working.
+- The hub database (`hub.db`) is created with mode 0600 whatever the
+  umask, as is its write-ahead log (F-003).
+- Guest restores say which value was refused: the new guest id or name,
+  or the storage.
+- A bare `#storage` address in the web app opens the storage list instead
+  of an error.
+- The project now has a security policy, contributing guide, code of
+  conduct, issue forms and this changelog.
+
+## [1.2.2] - 2026-12-25
+
+Security: fixes the findings of the 1.2.1 security re-test (F-013 reopened, F-017 to F-020). Upgrade every hub.
+
+- Backup disks and network shares: MagpieBox no longer follows symlinks
+  on them (they are mounted with `nosymfollow`). A USB disk changed while
+  away, or the NFS server of a storage connection, could plant links that
+  made the hub write a backup onto its own disk while reporting it saved
+  on the storage (F-020).
+- Hub links:
+  - a linked hub's uploads to shared storage are checked against its
+    quota and counted in one step, so uploads sent at the same moment can
+    no longer go past the quota (F-017);
+  - a linked hub's answers are read up to 16 MiB, and its inventory is
+    used only if it names the paired site and lists at most 1000 storages
+    and 5000 jobs, schedules, runs and snapshots. A hostile partner can no
+    longer stall this hub or take over another site's storage (F-019).
+- Restores:
+  - a restore that would not fit in the free space is refused before it
+    starts; *Restore even if it looks larger than the free space*
+    (`restore_anyway` in the API) checks only the data actually stored,
+    for sparse files such as disk images (F-013);
+  - files whose setuid/setgid bits the target refuses are restored without
+    them; the restore is marked partial with a warning per file, instead
+    of failed (F-018);
+  - guest restores refuse new names and storages that start with "-".
+- The hub's own backup shows restic's message when it fails, not
+  "internal error".
+- Guest commands and hooks: the form now says they run with full rights on
+  the machine, admin-only and audited.
+- rclone 1.76.1 (installed by install.sh; fixes 14 Go advisories in
+  1.75.2). The hub uses the restic shipped in the release unless the
+  system's restic is newer.
+- The guide says how a USB disk is recognised, and the limit for an exact
+  copy that also reports the same serial number.
+
+#### Before you upgrade
+
+If you made the `magpiebox` or `magpiebox-hub` folder on an NFS share or a
+USB disk a symlink on purpose, backups there fail after the upgrade
+("Too many levels of symbolic links"): move the real folder into its
+place. The export path in an NFS connection, Samba shares (Samba resolves
+links itself) and folders on the hub (MagpieBox does not mount them) are
+not affected.
+
+#### Upgrading
+
+- Agents need upgrading: no. Agents from 1.2.1 keep working; upgrade them when convenient.
+- Linked hubs: hubs on 1.2.1 keep working with this one; upgrade them one at a time.
+- Rollback possible: yes (sudo mbctl upgrade --rollback); the database is unchanged.
+
+## [1.2.1] - 2026-12-25
+
+Security: fixes every finding of the 1.2.0 security assessment (F-007 to F-016). Upgrade every hub.
+
+- Sign-in floods: every sign-in attempt is counted before the password is
+  checked, and only a few password checks run at once (each takes 64 MB).
+  Hundreds of sign-ins sent at the same moment can no longer use up the
+  hub's memory (F-015).
+- Slow connections: the hub caps connections overall and per address,
+  closes connections that send nothing, and may hold up to 65,536 open
+  files. A few hundred slow connections can no longer stop the web UI
+  and the agent port (F-014).
+- Two-factor sign-in:
+  - each code works once, even when sent to several sign-ins at the same
+    moment (F-016);
+  - the session gets a new id once the code is accepted (F-007);
+  - turning two-factor off needs a current code as well as the password,
+    and wrong passwords there (and when changing the password) count like
+    failed sign-ins (F-009).
+- Outgoing calls (webhooks, push and chat services, the OTLP collector,
+  the heartbeat monitor):
+  - redirects are not followed;
+  - 127.0.0.1, ::1 and link-local addresses (169.254.x.x, cloud metadata)
+    are refused unless `[security] allow_internal_targets = true` is set in
+    hub.toml. Addresses on your network work as before;
+  - an OTLP endpoint may not carry a query, fragment or user:password, and
+    the collector's answer text is no longer kept (F-011).
+- Viewers no longer see webhook addresses, ntfy topics or the OTLP endpoint
+  in full: only scheme, host and port. Delivery errors no longer repeat
+  full addresses (F-008).
+- SNMP trap receivers may not start with "-" (F-010).
+- Restores keep sparse files sparse, check the free space first and stop
+  before the target's file system is full (F-013).
+- Wrong agent-enrolment and setup tokens are limited per address and logged
+  once per address every 15 minutes; wrong setup tokens no longer block
+  sign-ins from that address.
+- Dependencies updated; the bundled restic is now 0.20.0, which also fixes
+  two restore security issues in restic itself (F-012).
+- The hub binary is now reproducible byte for byte from its tag (see
+  "Rebuilding a release to check it" in docs/guide/private-releases.md).
+
+#### Before you upgrade
+
+If a webhook, push service, OTLP collector or heartbeat monitor runs on the
+hub machine itself (127.0.0.1 or localhost), set
+`allow_internal_targets = true` under `[security]` in
+/etc/magpiebox/hub.toml, or it stops working after the upgrade.
+
+Scripts that turn two-factor off through the API
+(`POST /api/v1/account/totp/disable`) must now send `code` as well as
+`password`.
+
+#### Upgrading
+
+- Agents need upgrading: no. Agents from 1.2.0 keep working; upgrade them when convenient.
+- Linked hubs: hubs on 1.2.0 keep working with this one; upgrade them one at a time.
+- Rollback possible: yes (sudo mbctl upgrade --rollback); the database is unchanged.
+
+## [1.2.0] - 2026-12-24
+
+- Overview: a new "Needs attention" card lists every failed job, disk
+  waiting for you and other problem, most serious first, each with a
+  button to fix it. Thirty days of backup runs have their own card with a
+  readable chart, the success rate over 7 days and days with a failure.
+  New USB disks waiting for a decision now show on the Overview too.
+- USB disks: a disk that stays plugged in is looked at again when the
+  system reports something new about it (a late spin-up), and one that
+  could not be read is retried every five minutes. "Check for new disks"
+  (USB disks and Devices) asks the system to probe the USB disks again;
+  it only reads. Helpful on VMs with a passed-through USB port.
+- Remote monitoring (Notifications > Remote monitoring):
+  - OpenTelemetry (OTLP/HTTP): events and log lines, metrics, and one
+    trace span per finished job, to any collector or OTLP backend.
+  - Syslog (RFC 5424) over UDP, TCP or TLS.
+  - /metrics speaks OpenMetrics 1.0 as well as the Prometheus format, with
+    many new figures (health, open items, runs in 24 hours, per-source last
+    success, per-destination size, free space and oldest verification).
+  - SNMP: the machine's own snmpd answers polls through `mbctl snmp-pass`
+    (v1/v2c/v3); MAGPIEBOX-MIB is installed under
+    /usr/local/share/magpiebox/snmp.
+- New notification channels: Slack (and Mattermost, Rocket.Chat), Microsoft
+  Teams, Discord, Google Chat, PagerDuty (de-duplicated incidents) and SNMP
+  traps or informs, v2c or v3 (needs net-snmp's snmptrap: apt install snmp).
+
+#### Before you upgrade
+
+Nothing to do first. The database gains one migration (new channel kinds).
+
+#### Upgrading
+
+- Agents need upgrading: no. Agents from 1.1.0 keep working; upgrade them when convenient.
+- Linked hubs: hubs on 1.1.0 keep working with this one; upgrade them one at a time.
+- Rollback possible: yes (sudo mbctl upgrade --rollback), but this release changes the database: a rollback puts back the copy taken before the upgrade, so changes made after the upgrade are lost.
+
+[1.2.2]: https://github.com/3rfanabedi/MagpieBox/releases/tag/v1.2.2
+[1.2.1]: https://github.com/3rfanabedi/MagpieBox/releases/tag/v1.2.1
+[1.2.0]: https://github.com/3rfanabedi/MagpieBox/releases/tag/v1.2.0
