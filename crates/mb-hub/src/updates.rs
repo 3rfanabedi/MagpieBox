@@ -84,7 +84,7 @@ async fn last(state: &AppState) -> Option<Last> {
 
 pub async fn status(state: &Arc<AppState>, caller: &Caller) -> HubResult<Status> {
     caller.require(Permission::Read)?;
-    let enabled = enabled(state).await && !state.cfg.updates.url.is_empty();
+    let enabled = enabled(state).await && state.cfg.updates.allowed();
     let mut last = last(state).await;
     // A banner never outlives the upgrade that answers it.
     if let Some(l) = &mut last
@@ -131,9 +131,9 @@ pub async fn set(state: &Arc<AppState>, caller: &Caller, r: SetReq) -> HubResult
 /// "Check now".
 pub async fn check_now(state: &Arc<AppState>, caller: &Caller) -> HubResult<Status> {
     caller.require(Permission::Operate)?;
-    if !enabled(state).await || state.cfg.updates.url.is_empty() {
+    if !enabled(state).await || !state.cfg.updates.allowed() {
         return Err(HubError::Conflict(
-            "checking for updates is turned off (Settings › Updates, or [updates] url in hub.toml)"
+            "checking for updates is turned off (Settings › Updates, or [updates] check in hub.toml)"
                 .into(),
         ));
     }
@@ -171,15 +171,24 @@ fn host(url: &str) -> String {
     reqwest::Url::parse(url)
         .ok()
         .and_then(|u| u.host_str().map(str::to_string))
-        .unwrap_or_else(|| "the release server".into())
+        .unwrap_or_else(|| "GitHub".into())
 }
 
-/// One check: the release list, then the signature of the newest offer.
-pub async fn fetch(url: &str, ours: &str) -> Last {
-    fetch_with_key(url, ours, release::release_key()).await
+/// One check: GitHub's release list, then the signature of the newest
+/// offer, read from that release on GitHub.
+pub async fn fetch(ours: &str) -> Last {
+    fetch_with_key(
+        &release::list_url(20),
+        ours,
+        release::release_key(),
+        &release::download_prefix(),
+    )
+    .await
 }
 
-async fn fetch_with_key(url: &str, ours: &str, key: &str) -> Last {
+/// `downloads`: the start every file link must have (GitHub's release
+/// downloads of this repository; tests use a local server).
+async fn fetch_with_key(url: &str, ours: &str, key: &str, downloads: &str) -> Last {
     let mut last = Last {
         checked_at: util::now_str(),
         ..Last::default()
@@ -193,6 +202,13 @@ async fn fetch_with_key(url: &str, ours: &str, key: &str) -> Last {
         last.ours_withdrawn = a.ours_withdrawn;
         let mut why = None;
         for o in a.offers.into_iter().take(3) {
+            if !o.sums_url.starts_with(downloads) || !o.sig_url.starts_with(downloads) {
+                why = Some(format!(
+                    "release {} points outside GitHub's release downloads: not used",
+                    o.version
+                ));
+                continue;
+            }
             let checked = async {
                 let sums = get(&c, &o.sums_url, 1 << 20).await?;
                 let sig = get(&c, &o.sig_url, 64 << 10).await?;
@@ -229,7 +245,7 @@ async fn fetch_with_key(url: &str, ours: &str, key: &str) -> Last {
 
 async fn check(state: &Arc<AppState>) {
     let ours = env!("CARGO_PKG_VERSION");
-    let now = fetch(&state.cfg.updates.url, ours).await;
+    let now = fetch(ours).await;
     if let Some(e) = &now.error {
         tracing::info!(error = %e, "update check did not work");
     }
@@ -284,9 +300,9 @@ async fn check(state: &Arc<AppState>) {
 }
 
 pub async fn run(state: Arc<AppState>) {
-    // `[updates] url = ""`: never check (tests; sites that want no outside
-    // calls can also turn it off in Settings).
-    if state.cfg.updates.url.is_empty() {
+    // `[updates] check = false`: never check (tests; sites that want no
+    // outside calls can also turn it off in Settings).
+    if !state.cfg.updates.allowed() {
         return;
     }
     tokio::select! {
@@ -359,7 +375,8 @@ IxIBrff07b8AdbvsdYCvsjtXbP4r1aQwqjQYaZDQ==
         };
         // The list comes from base2; the files from base.
         let list_url = format!("{base2}/releases");
-        let last = fetch_with_key(&list_url, "1.0.0", KEY).await;
+        let files = format!("{base}/");
+        let last = fetch_with_key(&list_url, "1.0.0", KEY, &files).await;
         assert_eq!(last.error, None, "{last:?}");
         let o = last.offer.unwrap();
         assert_eq!(o.version, "1.2.0");
@@ -367,18 +384,30 @@ IxIBrff07b8AdbvsdYCvsjtXbP4r1aQwqjQYaZDQ==
         assert_eq!(last.ours_withdrawn.as_deref(), Some("broke restores"));
         // Up to date: nothing offered.
         assert!(
-            fetch_with_key(&list_url, "1.2.0", KEY)
+            fetch_with_key(&list_url, "1.2.0", KEY, &files)
                 .await
                 .offer
                 .is_none()
         );
         // Checksums that do not match their signature: refused.
         let base3 = serve(serde_json::json!([release(&base, "v2.0.0", "bad", "")])).await;
-        let last = fetch_with_key(&format!("{base3}/releases"), "1.0.0", KEY).await;
+        let last = fetch_with_key(&format!("{base3}/releases"), "1.0.0", KEY, &files).await;
         assert!(last.offer.is_none());
         assert!(last.error.unwrap().contains("not signed"));
         // No network: an error, no offer.
-        let last = fetch_with_key("http://127.0.0.1:9/releases", "1.0.0", KEY).await;
+        let last = fetch_with_key("http://127.0.0.1:9/releases", "1.0.0", KEY, &files).await;
         assert!(last.offer.is_none() && last.error.is_some());
+        // Signed, but its files are somewhere other than the release
+        // downloads: never fetched, never offered.
+        let last = fetch_with_key(
+            &list_url,
+            "1.0.0",
+            KEY,
+            "https://github.com/x/y/releases/download/",
+        )
+        .await;
+        assert!(last.offer.is_none());
+        let e = last.error.clone().unwrap_or_default();
+        assert!(e.contains("outside GitHub"), "{last:?}");
     }
 }

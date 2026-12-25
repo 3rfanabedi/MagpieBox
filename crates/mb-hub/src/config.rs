@@ -33,21 +33,37 @@ pub struct Config {
     pub source_text: Option<String>,
 }
 
-/// Checking for new releases (ADR-013 B). Whether the hub checks at all is
-/// a setting on the Settings page (on by default); this only says where.
+/// Checking for new releases (ADR-013 B). Releases are looked up on
+/// GitHub only, never anywhere else. Whether the hub checks is a setting
+/// on the Settings page (on by default); `check = false` here turns it off
+/// for good (no outside calls at all).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct UpdatesConfig {
-    /// The release list: the release server this build was made for
-    /// (`MB_RELEASE_SERVER` at build time), else GitHub's.
-    pub url: String,
+    pub check: bool,
+    /// Before 1.2.3 this chose the release list. `url = ""` still turns
+    /// the check off; any other value is ignored (and logged at start-up).
+    pub url: Option<String>,
 }
 
 impl Default for UpdatesConfig {
     fn default() -> Self {
         UpdatesConfig {
-            url: mb_proto::release::list_url(20),
+            check: true,
+            url: None,
         }
+    }
+}
+
+impl UpdatesConfig {
+    /// Whether hub.toml allows the update check at all.
+    pub fn allowed(&self) -> bool {
+        self.check && self.url.as_deref().map(str::trim) != Some("")
+    }
+
+    /// A release list other than GitHub's that hub.toml still names.
+    pub fn ignored_url(&self) -> Option<&str> {
+        self.url.as_deref().map(str::trim).filter(|u| !u.is_empty())
     }
 }
 
@@ -495,5 +511,21 @@ mod tests {
         let p = Path::new("/nonexistent/magpiebox/hub.toml");
         assert!(Config::load(p, false).is_ok());
         assert!(Config::load(p, true).is_err());
+    }
+
+    /// hub.toml files from before 1.2.3 still load: `url = ""` turns the
+    /// check off, any other release list is ignored (GitHub only).
+    #[test]
+    fn the_update_check_is_github_only_and_old_settings_still_load() {
+        let c: Config = toml::from_str("").unwrap();
+        assert!(c.updates.allowed() && c.updates.ignored_url().is_none());
+        let c: Config = toml::from_str("[updates]\ncheck = false\n").unwrap();
+        assert!(!c.updates.allowed());
+        let c: Config = toml::from_str("[updates]\nurl = \"\"\n").unwrap();
+        assert!(!c.updates.allowed());
+        let c: Config =
+            toml::from_str("[updates]\nurl = \"http://192.0.2.1:8480/releases.json\"\n").unwrap();
+        assert!(c.updates.allowed());
+        assert_eq!(c.updates.ignored_url(), Some("http://192.0.2.1:8480/releases.json"));
     }
 }

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | [Install](install.md) | requirements, the install script, the installer ISO, first setup, upgrades, uninstalling |
-| [Your own releases](private-releases.md) | building, releasing and serving MagpieBox from your own machines; release test; changing the release key |
+| [Releases](releases.md) | for maintainers: making and signing a release on GitHub, changing the release key, rebuilding a release to check it |
 | [Operate](operate.md) | the daily routine: disks, storage, copies, drills, reports, users |
 | [Recover](recover.md) | restoring files, a lost disk, rebuilding a lost hub, restoring without a hub |
 | [Troubleshoot](troubleshoot.md) | where to look and the common problems |

@@ -244,6 +244,12 @@ pub async fn run_on(
     let listen = listener.local_addr()?;
     let scheme = if hub.tls.is_some() { "https" } else { "http" };
     tracing::info!(%listen, scheme, "MagpieBox hub listening");
+    if let Some(url) = state.cfg.updates.ignored_url() {
+        tracing::warn!(
+            url = %url,
+            "[updates] url in hub.toml is no longer used: MagpieBox checks for releases on GitHub only"
+        );
+    }
     if let Some(fp) = &state.ca_fingerprint {
         tracing::info!(
             ca = %state.cfg.storage.data_dir.join("tls/ca.crt").display(),

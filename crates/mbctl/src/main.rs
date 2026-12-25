@@ -95,10 +95,6 @@ enum Cmd {
         /// Do not ask.
         #[arg(long, short)]
         yes: bool,
-        /// Another release list in GitHub's format (an internal mirror).
-        /// Releases from it must carry the release signature too.
-        #[arg(long, env = "MB_RELEASES_URL")]
-        releases_url: Option<String>,
         /// Options for install.sh, after `--` (e.g. -- --wait 30).
         #[arg(last = true)]
         installer_args: Vec<String>,
@@ -277,12 +273,10 @@ async fn main() -> Result<()> {
         rollback,
         check,
         yes,
-        releases_url,
         installer_args,
     } = cli.command
     {
         return upgrade::run(upgrade::Opts {
-            releases_url,
             version,
             tarball,
             rollback,

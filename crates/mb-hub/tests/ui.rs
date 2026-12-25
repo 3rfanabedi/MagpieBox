@@ -151,8 +151,8 @@ async fn start_with(name: &str, restic: Option<PathBuf>) -> Hub {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().to_path_buf();
     let mut cfg = Config::default();
-    // Tests never call the release server (ADR-013 B).
-    cfg.updates.url = String::new();
+    // Tests never call GitHub for releases (ADR-013 B).
+    cfg.updates.check = false;
     cfg.storage.data_dir = root.join("data");
     cfg.agents.listen = "127.0.0.1:0".parse().unwrap();
     cfg.connections.run_dir = root.join("run");

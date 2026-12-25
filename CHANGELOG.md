@@ -109,7 +109,7 @@ Security: fixes every finding of the 1.2.0 security assessment (F-007 to F-016).
 - Dependencies updated; the bundled restic is now 0.20.0, which also fixes
   two restore security issues in restic itself (F-012).
 - The hub binary is now reproducible byte for byte from its tag (see
-  "Rebuilding a release to check it" in docs/guide/private-releases.md).
+  "Rebuilding a release to check it" in docs/guide/releases.md).
 
 #### Before you upgrade
 

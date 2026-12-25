@@ -9,11 +9,22 @@ name: Release
 # on a free plan, and a full quota refuses every upload), release files do
 # not. The per-platform builds pass between the jobs as files of a draft
 # release "build-<run>", deleted when the run ends.
-# Started by hand only: releases are made with scripts/local-release.sh and
-# published on your own release server (the repository is private). The
-# tags local-release.sh pushes do not start this workflow.
+#
+# Releases are published on GitHub only: hubs, mbctl and install.sh look
+# for them nowhere else. The files are signed in the "assemble" job, which
+# waits for the maintainer's approval (the "release" environment).
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      next_key:
+        description: >-
+          Handover release only: the next release key's public key
+          (ssh-ed25519 ...). This release is signed with the current key;
+          its programs trust only the next one. Leave empty otherwise.
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -21,10 +32,29 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   RESTIC_VERSION: 0.20.0
+  # Empty: the programs trust packaging/release-signing-key.pub.
+  MB_RELEASE_KEY: ${{ inputs.next_key }}
 
 jobs:
+  advisories:
+    name: No known advisories in the dependencies
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+        with:
+          command: check advisories
+      - name: A next key, if given, is an ssh-ed25519 key other than the current one
+        if: env.MB_RELEASE_KEY != ''
+        run: |
+          next=$(printf '%s\n' "$MB_RELEASE_KEY" | awk 'NF>=2 {print $1" "$2; exit}')
+          cur=$(awk 'NF>=2 {print $1" "$2; exit}' packaging/release-signing-key.pub)
+          case "$next" in ssh-ed25519\ *) ;; *) echo "::error::next_key is not an ssh-ed25519 public key"; exit 1 ;; esac
+          [ "$next" != "$cur" ] || { echo "::error::next_key is the current key"; exit 1; }
+
   staging:
     name: Staging release for the builds
+    needs: advisories
     runs-on: ubuntu-24.04
     permissions:
       contents: write

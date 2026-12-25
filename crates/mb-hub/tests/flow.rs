@@ -32,8 +32,8 @@ impl TestHub {
     async fn start(data_dir: &Path, tls: TlsMode) -> TestHub {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let mut cfg = Config::default();
-        // Tests never call the release server (ADR-013 B).
-        cfg.updates.url = String::new();
+        // Tests never call GitHub for releases (ADR-013 B).
+        cfg.updates.check = false;
         cfg.storage.data_dir = data_dir.to_path_buf();
         cfg.agents.listen = "127.0.0.1:0".parse().unwrap();
         cfg.server.tls = tls;

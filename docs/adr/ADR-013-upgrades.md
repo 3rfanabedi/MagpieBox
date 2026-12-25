@@ -182,9 +182,18 @@ Built (2026-11-16):
 - A key change goes through a release signed by the current key that names
   the next one.
 
+**Superseded (1.2.3):** releases are published on GitHub only. The
+private release server (`MB_RELEASE_SERVER`, `scripts/local-release.sh`,
+`install.sh --release-server`, `mbctl upgrade --releases-url` and
+`[updates] url`) was removed: the hub, `mbctl` and `install.sh` read
+GitHub's release list and download only this repository's GitHub release
+files, always checked against the release signature. See
+[the release guide](../guide/releases.md). The history below is kept as a
+record.
+
 Built (2026-11-16), for private use: the repository stays private and its
 free Actions minutes ran out, so releases are made and served on the
-owner's own machines ([guide](../guide/private-releases.md)).
+owner's own machines (guide since removed).
 
 - The workflows run only when started by hand. Every change is tested on
   the development machine before it is pushed.

@@ -62,8 +62,8 @@ async fn start(restic: PathBuf) -> Hub {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().to_path_buf();
     let mut cfg = Config::default();
-    // Tests never call the release server (ADR-013 B).
-    cfg.updates.url = String::new();
+    // Tests never call GitHub for releases (ADR-013 B).
+    cfg.updates.check = false;
     cfg.storage.data_dir = root.join("data");
     cfg.agents.listen = "127.0.0.1:0".parse().unwrap();
     cfg.connections.run_dir = root.join("run");
@@ -2061,8 +2061,8 @@ async fn start_on(
     data: PathBuf,
 ) -> (String, oneshot::Sender<()>, JoinHandle<()>) {
     let mut cfg = Config::default();
-    // Tests never call the release server (ADR-013 B).
-    cfg.updates.url = String::new();
+    // Tests never call GitHub for releases (ADR-013 B).
+    cfg.updates.check = false;
     cfg.storage.data_dir = data;
     cfg.agents.listen = "127.0.0.1:0".parse().unwrap();
     cfg.connections.run_dir = root.join("run2");
@@ -2177,8 +2177,8 @@ async fn the_hub_is_rebuilt_from_its_own_backup() {
     // A wrong code is refused before anything is installed.
     let cfg_for = |data: PathBuf| {
         let mut c = Config::default();
-        // Tests never call the release server (ADR-013 B).
-        c.updates.url = String::new();
+        // Tests never call GitHub for releases (ADR-013 B).
+        c.updates.check = false;
         c.storage.data_dir = data;
         c.server.listen = "127.0.0.1:0".parse().unwrap();
         c.backup.restic = restic.clone();

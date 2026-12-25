@@ -162,9 +162,8 @@ Then, in this order:
 
 ## Upgrading
 
-The hub looks once a day for a newer signed release (on your own release
-server when it was built for one, see [Your own releases](private-releases.md);
-otherwise GitHub) and says so in its health list and on
+The hub looks once a day on GitHub (and nowhere else) for a newer signed
+release and says so in its health list and on
 **Settings › Updates**, with the release notes (a security fix is a
 warning). It sends nothing about your site; turn it off
 there if you want no outside calls.

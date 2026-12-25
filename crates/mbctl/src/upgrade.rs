@@ -25,8 +25,6 @@ use sha2::{Digest, Sha256};
 const INSTALLED_SCRIPT: &str = "/usr/local/share/magpiebox/install.sh";
 
 pub struct Opts {
-    /// Another release list (a mirror); releases must still be signed.
-    pub releases_url: Option<String>,
     pub version: Option<String>,
     pub tarball: Option<PathBuf>,
     pub rollback: bool,
@@ -196,10 +194,8 @@ pub async fn run(o: Opts) -> Result<()> {
         return r;
     }
 
-    let list_url = o
-        .releases_url
-        .clone()
-        .unwrap_or_else(|| release::list_url(30));
+    // GitHub's release list and GitHub's release downloads, nowhere else.
+    let list_url = release::list_url(30);
     let list: Vec<GhRelease> =
         serde_json::from_slice(&get(&c, &list_url).await?).context("the release list")?;
     let a = release::assess(&list, &ours);
@@ -237,12 +233,13 @@ pub async fn run(o: Opts) -> Result<()> {
             .iter()
             .find(|x| x.name == n)
             .map(|x| x.browser_download_url.clone())
+            .filter(|u| release::is_release_download(u))
     };
     let name = format!("magpiebox-{version}-linux-{arch}.tar.gz");
     let (Some(sums_url), Some(sig_url), Some(tar_url)) =
         (asset("SHA256SUMS"), asset("SHA256SUMS.sig"), asset(&name))
     else {
-        bail!("release {version} has no signed {name}");
+        bail!("release {version} has no signed {name} among its GitHub release files");
     };
     println!("Installed: {ours}");
     println!(

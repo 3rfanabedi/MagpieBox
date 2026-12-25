@@ -117,9 +117,7 @@ max_clock_skew_seconds = 120
 call_timeout_seconds = 30
 
 [updates]
-# Where the hub looks once a day for newer signed releases (a banner and an
-# update.available event; nothing about this site is sent). Turn the check
-# off in Settings › Updates, or here with url = "". The default is the
-# release server this build was made for (scripts/local-release.sh), else
-# GitHub's release list.
-# url = "http://releases.example.lan:8480/releases.json"
+# Once a day the hub looks on GitHub (and only there) for newer signed
+# releases: a banner and an update.available event; nothing about this
+# site is sent. Turn the check off in Settings › Updates, or for good here:
+# check = false

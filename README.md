@@ -176,7 +176,7 @@ The Windows installer is not Authenticode-signed yet.
 | [Recover](docs/guide/recover.md) | Restoring files, machines, and the hub itself |
 | [Runbooks](docs/guide/runbooks.md) | What each alert means and what to do |
 | [Troubleshoot](docs/guide/troubleshoot.md) | When something does not work |
-| [Your own releases](docs/guide/private-releases.md) | Building and serving releases yourself |
+| [Releases](docs/guide/releases.md) | For maintainers: making, signing and checking releases |
 
 ## Why this project
 

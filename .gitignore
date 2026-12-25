@@ -12,7 +12,7 @@ target/
 /docs/security/assessment/scope.local.md
 /docs/security/assessment/evidence/
 
-# Private release settings (scripts/local-release.sh)
+# Local release settings (no longer used; kept out of the repository)
 /release.local.conf
 __pycache__/
 

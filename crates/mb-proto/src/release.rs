@@ -152,24 +152,26 @@ pub fn version_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 /// The repository releases come from (`owner/name` on GitHub).
 pub const REPO: &str = "3rfanabedi/MagpieBox";
 
-/// The private release server this build was made for, if any: the
-/// address given as `MB_RELEASE_SERVER` when it was built (ADR-013 E). It
-/// serves `releases.json` (GitHub's list format) and `v<version>/` folders,
-/// made by `scripts/local-release.sh`. Releases from it must carry the
-/// release signature like any other.
-pub fn server() -> Option<&'static str> {
-    option_env!("MB_RELEASE_SERVER")
-        .map(|s| s.trim().trim_end_matches('/'))
-        .filter(|s| !s.is_empty())
+/// Where the list of releases is read: GitHub's API for [`REPO`], and
+/// nowhere else. Release files come only from this repository's GitHub
+/// releases too ([`is_release_download`]).
+pub fn list_url(per_page: u32) -> String {
+    format!("https://api.github.com/repos/{REPO}/releases?per_page={per_page}")
 }
 
-/// Where the list of releases is read: the release server's
-/// `releases.json`, else GitHub's API for [`REPO`].
-pub fn list_url(per_page: u32) -> String {
-    match server() {
-        Some(s) => format!("{s}/releases.json"),
-        None => format!("https://api.github.com/repos/{REPO}/releases?per_page={per_page}"),
-    }
+/// The start of every download link MagpieBox accepts: a file of a release
+/// of [`REPO`] on GitHub.
+pub fn download_prefix() -> String {
+    format!("https://github.com/{REPO}/releases/download/")
+}
+
+/// True when `url` is a file of one of [`REPO`]'s GitHub releases. A
+/// release list that points anywhere else is not trusted for downloads,
+/// signed or not.
+pub fn is_release_download(url: &str) -> bool {
+    let prefix = download_prefix();
+    url.strip_prefix(&prefix)
+        .is_some_and(|rest| !rest.is_empty() && !rest.contains("..") && !rest.contains('\\'))
 }
 
 /// One entry of GitHub's release list (`GET /repos/{repo}/releases`).
@@ -304,16 +306,34 @@ pub fn assess(releases: &[GhRelease], ours: &str) -> Assessment {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn the_release_list_is_the_servers_or_githubs() {
-        match super::server() {
-            Some(s) => assert_eq!(super::list_url(20), format!("{s}/releases.json")),
-            None => assert_eq!(
-                super::list_url(20),
-                format!(
-                    "https://api.github.com/repos/{}/releases?per_page=20",
-                    super::REPO
-                )
+    fn releases_come_from_github_only() {
+        assert_eq!(
+            super::list_url(20),
+            format!(
+                "https://api.github.com/repos/{}/releases?per_page=20",
+                super::REPO
+            )
+        );
+        let ok = format!(
+            "https://github.com/{}/releases/download/v1.2.3/SHA256SUMS",
+            super::REPO
+        );
+        assert!(super::is_release_download(&ok));
+        for bad in [
+            "http://192.0.2.1:8480/v1.2.3/SHA256SUMS".to_string(),
+            "https://github.com/someone-else/MagpieBox/releases/download/v1/SHA256SUMS".into(),
+            format!("https://github.com/{}/releases/download/", super::REPO),
+            format!(
+                "https://github.com/{}/releases/download/../../x",
+                super::REPO
             ),
+            format!(
+                "https://github.com.evil.example/{}/releases/download/v1/x",
+                super::REPO
+            ),
+            format!("http://github.com/{}/releases/download/v1/x", super::REPO),
+        ] {
+            assert!(!super::is_release_download(&bad), "{bad}");
         }
     }
 

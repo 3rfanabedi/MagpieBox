@@ -1,6 +1,6 @@
 # F-012 Known-vulnerable dependencies and an old bundled restic
 
-**Status: fixed in 1.2.1, not yet re-tested on a live hub.** `cargo update` (lettre 0.11.26, serde_json 1.0.157, cookie 0.18.4, url 2.5.9, rustix 1.1.7) and ed25519-dalek 3.0 (curve25519-dalek 5.1); `cargo deny check` passes. Releases bundle restic 0.20.0 (Go 1.27.4), and `local-release.sh` refuses to build while `cargo deny check advisories` fails. Found in the 1.2.0 re-test. These advisories were published after the 0.9.0 check.
+**Status: fixed in 1.2.1, not yet re-tested on a live hub.** `cargo update` (lettre 0.11.26, serde_json 1.0.157, cookie 0.18.4, url 2.5.9, rustix 1.1.7) and ed25519-dalek 3.0 (curve25519-dalek 5.1); `cargo deny check` passes. Releases bundle restic 0.20.0 (Go 1.27.4), and the release build refuses to run while `cargo deny check advisories` fails (since 1.2.3 in the Release workflow). Found in the 1.2.0 re-test. These advisories were published after the 0.9.0 check.
 
 - **Test:** SUP-01
 - **Component:** C8 delivery, supply chain (Cargo.lock, bundled restic)

@@ -35,14 +35,6 @@ if [ -f "$KEY_FILE" ]; then
 else
   echo "no $KEY_FILE: install.sh is a development build (checksums only)"
 fi
-# The private release server it will be published on (local-release.sh).
-if [ -n "${MB_RELEASE_SERVER:-}" ]; then
-  srv=${MB_RELEASE_SERVER%/}
-  case "$srv" in http://*|https://*) ;; *) echo "MB_RELEASE_SERVER must start with http:// or https://" >&2; exit 1 ;; esac
-  sed -i "s|^RELEASE_SERVER=\"\"\$|RELEASE_SERVER=\"$srv\"|" "$TMP/install.sh"
-  grep -q "^RELEASE_SERVER=\"$srv\"" "$TMP/install.sh" || { echo "could not put the release server in install.sh" >&2; exit 1; }
-  echo "install.sh downloads from $srv"
-fi
 
 # restic's licence travels with its binaries.
 if [ ! -f "$TMP/restic-LICENSE" ]; then

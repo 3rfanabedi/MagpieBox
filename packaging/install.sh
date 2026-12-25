@@ -5,11 +5,8 @@
 #   curl -fsSLO https://github.com/3rfanabedi/MagpieBox/releases/latest/download/install.sh
 #   sudo bash install.sh
 #
-# or, from your own release server (scripts/local-release.sh; the
-# installer it publishes already knows the address):
-#
-#   curl -fsSLO http://releases.example.lan:8480/install.sh
-#   sudo bash install.sh
+# Releases are downloaded from GitHub only, and only when their signature
+# by the MagpieBox release key checks out.
 #
 # or, from an unpacked release folder (no internet needed for MagpieBox
 # itself; packages still come from your distribution's mirrors):
@@ -19,8 +16,6 @@
 # Options:
 #   --version X.Y.Z      install this release (default: the newest)
 #   --tarball FILE       install from this release tarball
-#   --release-server URL download from this release server instead of the
-#                        one this installer was made for (or GitHub)
 #   --site-name NAME     the site's name on a new install (default: host name)
 #   --minimal            skip optional tools (rclone, NFS/SMB, database clients)
 #   --keep-rpcbind       leave rpcbind running (it is turned off by default:
@@ -71,9 +66,6 @@ RESTIC_MIN=0.18.0
 # before anything is unpacked. build-release.sh fills it in from
 # packaging/release-signing-key.pub; empty in a development build.
 RELEASE_KEY=""
-# The private release server this installer was published on
-# (scripts/local-release.sh fills it in); empty: GitHub releases.
-RELEASE_SERVER=""
 
 VERSION="" TARBALL="" SITE_NAME="" MINIMAL=0 KEEP_RPCBIND=0 DB_CLIENTS=0 RESTORE_FROM=""
 SKIP_SIGNATURE=0 START=1 UNINSTALL=0 PURGE=0 YES=0 ROLLBACK=0
@@ -88,7 +80,6 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --version) VERSION="${2:?--version needs a value}"; VERSION="${VERSION#v}"; shift 2 ;;
     --tarball) TARBALL="${2:?--tarball needs a file}"; shift 2 ;;
-    --release-server) RELEASE_SERVER="${2:?--release-server needs a URL}"; shift 2 ;;
     --site-name) SITE_NAME="${2:?--site-name needs a value}"; shift 2 ;;
     --minimal) MINIMAL=1; shift ;;
     --keep-rpcbind) KEEP_RPCBIND=1; shift ;;
@@ -399,23 +390,13 @@ if [ -z "$TARBALL" ] && [ -x "$here/bin/mb-hub" ]; then
   SRC="$here"  # run from an unpacked release folder
 else
   if [ -z "$TARBALL" ]; then
-    RELEASE_SERVER=${RELEASE_SERVER%/}
-    if [ -z "$VERSION" ] && [ -n "$RELEASE_SERVER" ]; then
-      # The newest release that is not withdrawn (written by local-release.sh).
-      VERSION=$(curl -fsSL "$RELEASE_SERVER/latest" | tr -d '[:space:]')
-      VERSION=${VERSION#v}
-      [ -n "$VERSION" ] || die "could not find the newest release on $RELEASE_SERVER (use --version or --tarball)"
-    elif [ -z "$VERSION" ]; then
+    if [ -z "$VERSION" ]; then
       VERSION=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" \
         | sed -n 's/.*"tag_name": *"v\{0,1\}\([^"]*\)".*/\1/p' | head -n 1)
       [ -n "$VERSION" ] || die "could not find the newest release (use --version or --tarball)"
     fi
     name="magpiebox-${VERSION}-linux-${ARCH}.tar.gz"
-    if [ -n "$RELEASE_SERVER" ]; then
-      base="$RELEASE_SERVER/v${VERSION}"
-    else
-      base="https://github.com/$REPO/releases/download/v${VERSION}"
-    fi
+    base="https://github.com/$REPO/releases/download/v${VERSION}"
     say "Downloading MagpieBox $VERSION ($ARCH)"
     curl -fsSL -o "$WORK/$name" "$base/$name" || die "download failed: $base/$name"
     curl -fsSL -o "$WORK/SHA256SUMS" "$base/SHA256SUMS" || die "download failed: $base/SHA256SUMS"
