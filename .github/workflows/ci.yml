@@ -7,6 +7,9 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # Weekly as well: a vendor download that moved shows up here, not on a hub.
+  schedule:
+    - cron: "17 4 * * 1"
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -116,13 +119,31 @@ jobs:
       - run: cargo clippy -p mb-agent -p mb-restic --target x86_64-pc-windows-gnu --locked
       - run: ./scripts/build-windows-agent.sh
 
+  # Every program in packaging/hub-tools.txt installs on a clean system,
+  # as install.sh does on every hub (amd64 and arm64 checksums included).
+  hub-tools:
+    name: Hub tools (${{ matrix.image }}, ${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "debian:13", arch: amd64, runner: ubuntu-24.04 }
+          - { image: "ubuntu:24.04", arch: amd64, runner: ubuntu-24.04 }
+          - { image: "debian:13", arch: arm64, runner: ubuntu-24.04-arm }
+          - { image: "ubuntu:24.04", arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash packaging/install.sh --tools-only -y
+
   scripts:
     name: Shell scripts (shellcheck)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: sudo apt-get update && sudo apt-get install -y shellcheck
-      - run: shellcheck packaging/install.sh scripts/build-release.sh packaging/iso/build-iso.sh packaging/iso/firstboot.sh
+      - run: shellcheck packaging/install.sh scripts/build-release.sh packaging/iso/build-iso.sh packaging/iso/firstboot.sh packaging/snmp/magpiebox-snmp.sh
 
   deny:
     name: cargo-deny (licences, advisories, sources)

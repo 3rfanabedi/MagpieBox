@@ -69,15 +69,51 @@ processor (`magpiebox-<version>-linux-amd64.tar.gz` or `-arm64`) and
 `sudo ./install.sh` inside. Packages still come from the distribution's
 mirror (a local mirror works).
 
+### Everything is installed with the hub
+
+The hub needs nothing more after the installer: every program a feature
+uses is installed with it, and every upgrade installs what a new feature
+needs. The list is [`packaging/hub-tools.txt`](../../packaging/hub-tools.txt)
+(on a hub: `/usr/local/share/magpiebox/hub-tools.txt`):
+
+- disk tools (SMART, formatting, checks), NFS and SMB, FUSE, the SSH
+  client, rclone (pinned, checksum checked) and restic (in the release);
+- the database clients that back up a server over the network:
+  PostgreSQL (the newest client, from PostgreSQL's own repository
+  apt.postgresql.org: it also backs up every older server), MariaDB/MySQL,
+  SQLite, Redis/Valkey, etcd, Firebird, and, downloaded from their vendors
+  with checksums checked, the MongoDB Database Tools, mongosh and the
+  InfluxDB 2 CLI;
+- net-snmp: `snmptrap` for trap channels, and `snmpd`, which stays off
+  until you turn SNMP polling on in Settings › Monitoring.
+
+SQL Server, Oracle, ClickHouse, Elasticsearch/OpenSearch, Neo4j and
+Cassandra write their backup files on the database server's own disk, so
+their tools run there, through the agent on that machine; the hub does not
+install them.
+
+**Settings › About this hub › Tools on this hub** shows each program and
+where it is; *Needs attention* on the Overview says when one goes missing.
+To put them back, on the hub:
+
+```
+sudo bash /usr/local/share/magpiebox/install.sh --tools-only
+```
+
+The downloaded tools live in `/usr/local/lib/magpiebox/tools` (about
+260 MB), linked from `/usr/local/bin`; the PostgreSQL repository is
+`/etc/apt/sources.list.d/magpiebox-pgdg.sources`, pinned so that only the
+PostgreSQL client comes from it. `--uninstall` removes both (distribution
+packages stay).
+
 Useful options (`bash install.sh --help` lists them all):
 
 | Option | |
 |---|---|
 | `--version 0.9.0` | a specific release |
 | `--site-name "Head office"` | the site's first name (default: the host name; asked again at setup, and changeable in Settings) |
-| `--minimal` | skip rclone and the NFS/SMB/FUSE tools |
 | `--keep-rpcbind` | leave `rpcbind` running. By default the installer turns it off, because it listens on port 111 on every interface. NFSv4 storage never needs it, and NFSv3 storage is mounted with `nolock` (restic locks with its own files). Only an NFSv3 share whose options ask for `lock` needs it |
-| `--db-clients` | add the PostgreSQL, MariaDB, SQLite and Redis clients, for database backups taken by the hub itself (agents bring their own) |
+| `--tools-only` | install or repair only the programs the hub uses (below), then stop |
 | `--restore-from /dev/sdb1` | rebuild a lost hub instead of setting up a new one (see [recover.md](recover.md)) |
 | `--no-start` | install only |
 

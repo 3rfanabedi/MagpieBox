@@ -9,6 +9,7 @@ pub mod fs;
 pub mod guest;
 pub mod peer;
 pub mod release;
+pub mod tools;
 
 use serde::{Deserialize, Serialize};
 

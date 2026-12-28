@@ -204,18 +204,11 @@ demo hub: `./scripts/demo-phase1.sh`.
 
 Backups need restic 0.18.0 or newer.
 
-Network and cloud storage (`[connections]` in `hub.toml`):
-
-| Storage | Needs on the hub |
-|---|---|
-| Folder (internal disk, share mounted by the OS) | nothing |
-| NFS / SMB, mounted by MagpieBox per job | `apt install nfs-common` / `cifs-utils` |
-| SFTP | OpenSSH client (`ssh`, `ssh-keygen`, `ssh-keyscan`) |
-| rest-server, S3, B2, Azure, GCS | nothing (restic speaks them) |
-| Nextcloud / ownCloud / WebDAV, Google Drive, OneDrive, other rclone remotes; any storage used as a *source* | upstream rclone in `/usr/local/bin/rclone`, 1.76.1 or newer recommended (1.75.2 is the minimum; Debian's 1.60 is too old); sources also need FUSE (`fuse3`) |
-
-Install rclone from <https://rclone.org/downloads/> (check the archive
-against its `SHA256SUMS`). Passwords, keys and tokens are kept in the vault
+Every program the hub's features use (database clients, rclone, NFS/SMB,
+FUSE, disk and SNMP tools) is listed in
+[`packaging/hub-tools.txt`](packaging/hub-tools.txt); the installer puts
+them all in place. On a hub built from source, install them with
+`sudo bash packaging/install.sh --tools-only`. Passwords, keys and tokens are kept in the vault
 and only written to a private per-job directory under `/run` while a job
 runs. With the packaged systemd unit the hub can
 read the whole system but only write its own directories; to restore

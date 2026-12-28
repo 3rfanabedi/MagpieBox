@@ -254,7 +254,7 @@ pub async fn send(
         .unwrap_or_else(|| PathBuf::from("/usr/bin/snmptrap"));
     if !tool.exists() {
         return Err(SendError::permanent(
-            "snmptrap is not installed: install the net-snmp tools (Debian and Ubuntu: apt install snmp)",
+            "snmptrap is not installed (every hub has it): sudo bash /usr/local/share/magpiebox/install.sh --tools-only",
         ));
     }
     let dir = work.join(format!("snmp-{}-{}", std::process::id(), n.delivery_id));

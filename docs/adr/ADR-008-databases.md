@@ -20,7 +20,14 @@ Facts that shape the design:
 - Every engine has a vendor tool that writes a consistent backup to standard
   output or to a folder (`pg_dump`, `mariadb-dump`, `mongodump --archive`,
   `sqlcmd` + `BACKUP DATABASE`, `expdp`, …). Several are GPL or proprietary
-  (`mysqldump`, `sqlcmd`, Oracle's tools), so MagpieBox cannot ship them.
+  (`mysqldump`, `sqlcmd`, Oracle's tools), so MagpieBox cannot ship them
+  in its release. **Since 1.2.4** the installer installs, on every hub,
+  the clients that back up a server over the network, from the
+  distribution, PostgreSQL's own repository and the vendors' pinned
+  downloads (`packaging/hub-tools.txt`); the release still contains none
+  of them. Engines whose server writes the backup on its own disk (SQL
+  Server, Oracle, ClickHouse, Elasticsearch, Neo4j, Cassandra) keep using
+  the tools on the server's machine, through the agent there.
 - restic `--stdin-from-command` saves a command's output as one file and
   fails the snapshot when the command exits non-zero (restic ≥ 0.17).
 - Point-in-time recovery needs the engine's change log (PostgreSQL WAL,

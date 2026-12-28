@@ -22,6 +22,16 @@ own page: [runbooks.md](runbooks.md).
 `/var/lib/magpiebox/setup-token` (one line, one use). It is removed once
 the first administrator exists; after that, sign in instead.
 
+**"… is not installed on this machine", or *Needs attention* says a
+program is missing.** Every hub gets every program its features use from
+the installer (Settings › About this hub › Tools on this hub lists them).
+One that went missing (removed by hand, an interrupted download) comes
+back with, on the hub:
+`sudo bash /usr/local/share/magpiebox/install.sh --tools-only`. A
+download that failed during an upgrade is retried the same way. When the
+message comes from an agent, the program is missing on that machine: the
+agent uses the tools installed next to the database there.
+
 **The browser refuses the certificate.** The hub makes its own certificate
 authority at first start. Trust `/var/lib/magpiebox/tls/ca.crt` (import it
 as an authority in the browser or the system), or set your own certificate

@@ -66,7 +66,7 @@ for plat in linux-x86_64 linux-aarch64; do
     echo "no RELEASE_SIGNING_KEY: agents/SHA256SUMS is not signed (agents cannot upgrade themselves from this build)"
   fi
   install -m 0755 "$TMP/install.sh" "$d/install.sh"
-  install -m 0644 packaging/systemd/mb-hub.service packaging/systemd/mb-diskd.service packaging/hub.toml.example "$d/share/"
+  install -m 0644 packaging/systemd/mb-hub.service packaging/systemd/mb-diskd.service packaging/systemd/magpiebox-snmp.path packaging/systemd/magpiebox-snmp.service packaging/hub.toml.example packaging/hub-tools.txt "$d/share/"
   cp -a packaging/grafana packaging/prometheus packaging/snmp "$d/share/"
   for f in docs/monitoring.md docs/guide; do
     if [ -e "$f" ]; then cp -a "$f" "$d/share/docs/"; fi

@@ -17,11 +17,10 @@
 #   --version X.Y.Z      install this release (default: the newest)
 #   --tarball FILE       install from this release tarball
 #   --site-name NAME     the site's name on a new install (default: host name)
-#   --minimal            skip optional tools (rclone, NFS/SMB, database clients)
 #   --keep-rpcbind       leave rpcbind running (it is turned off by default:
 #                        it listens on port 111 on every interface)
-#   --db-clients         also install database client tools for database
-#                        backups taken by the hub itself
+#   --tools-only         install or repair only the programs the hub
+#                        uses (packaging/hub-tools.txt), then stop
 #   --restore-from WHERE rebuild a lost hub from its own backup instead of
 #                        setting up a new one (a disk partition such as
 #                        /dev/sdb1, a storage location or an .mbhub file;
@@ -37,6 +36,11 @@
 #   --uninstall          remove the programs (keeps settings and data)
 #   --purge              with --uninstall: also delete settings and data
 #   -y, --yes            do not ask questions
+#
+# Every program a feature needs is installed with the hub, on a new
+# install and on every upgrade: the list is share/hub-tools.txt (database
+# clients, the newest PostgreSQL client from apt.postgresql.org, MongoDB
+# and InfluxDB tools, rclone, SNMP, disk and network-share tools).
 #
 # Re-running it upgrades (ADR-013). Before anything is stopped it checks
 # the new release, the configuration, free space and running work (it waits
@@ -56,18 +60,32 @@ ETC=/etc/magpiebox
 DATA=/var/lib/magpiebox
 UNIT=/etc/systemd/system/mb-hub.service
 DISKD_UNIT=/etc/systemd/system/mb-diskd.service
+SNMP_UNITS="magpiebox-snmp.path magpiebox-snmp.service"
 # Pinned upstream tools, checksums verified (same pins as CI).
 RCLONE_VERSION=1.76.1
 RCLONE_SHA256_amd64=76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31
 RCLONE_SHA256_arm64=3eef4b7ed3f71f9d8c37ab63939caafb35f61441819bb91c53b4ce5c1181c698
 RESTIC_MIN=0.18.0
+# Database tools that are not in Debian or Ubuntu (licences: Apache-2.0,
+# Apache-2.0, MIT); checksums as their vendors publish them.
+MONGO_TOOLS_VERSION=100.20.1
+MONGO_TOOLS_SHA256_amd64=20f43dcaa37f5a4841ac5a91da685a488a5ebbd81113c018e25a6b544cc350ea
+MONGO_TOOLS_SHA256_arm64=7644e12e351bceea542921e60769e3ed658fc770dc09eed07bc5cc2a1ca2ca41
+MONGOSH_VERSION=2.14.4
+MONGOSH_SHA256_amd64=1af802ab2bc0230487001d1920fd7ef36bce7088812958e24e84d2b42e36c81d
+MONGOSH_SHA256_arm64=1709414191eee59c0066f8b343db25bc342978ba5bff141ce2d77f3d8e0a49bb
+INFLUX_CLI_VERSION=2.9.1
+INFLUX_CLI_SHA256_amd64=8501ea75d1d48e9c2574d5bf8d24efa4238f23dd1b6dce65ba60be850f2f4b63
+INFLUX_CLI_SHA256_arm64=d75e864d3773fc6d8fdcb1b511405b333eb3f42ff76958006fe474b339173d4c
+# PostgreSQL's apt repository: its signing key's fingerprint.
+PGDG_KEY_FPR=B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
 # Releases are signed: SHA256SUMS.sig is an SSH signature (namespace
 # magpiebox-release) of SHA256SUMS by this key, checked with ssh-keygen
 # before anything is unpacked. build-release.sh fills it in from
 # packaging/release-signing-key.pub; empty in a development build.
 RELEASE_KEY=""
 
-VERSION="" TARBALL="" SITE_NAME="" MINIMAL=0 KEEP_RPCBIND=0 DB_CLIENTS=0 RESTORE_FROM=""
+VERSION="" TARBALL="" SITE_NAME="" KEEP_RPCBIND=0 TOOLS_ONLY=0 RESTORE_FROM=""
 SKIP_SIGNATURE=0 START=1 UNINSTALL=0 PURGE=0 YES=0 ROLLBACK=0
 WAIT_MIN=120 FORCE=0 ALLOW_DOWNGRADE=0
 HOLD=/run/magpiebox/upgrade.hold
@@ -81,9 +99,10 @@ while [ $# -gt 0 ]; do
     --version) VERSION="${2:?--version needs a value}"; VERSION="${VERSION#v}"; shift 2 ;;
     --tarball) TARBALL="${2:?--tarball needs a file}"; shift 2 ;;
     --site-name) SITE_NAME="${2:?--site-name needs a value}"; shift 2 ;;
-    --minimal) MINIMAL=1; shift ;;
+    --minimal) warn "--minimal is gone: every hub gets every tool (ignored)"; shift ;;
     --keep-rpcbind) KEEP_RPCBIND=1; shift ;;
-    --db-clients) DB_CLIENTS=1; shift ;;
+    --db-clients) shift ;;  # every hub has them now
+    --tools-only) TOOLS_ONLY=1; shift ;;
     --restore-from) RESTORE_FROM="${2:?--restore-from needs a place}"; shift 2 ;;
     --skip-signature) SKIP_SIGNATURE=1; shift ;;
     --no-start) START=0; shift ;;
@@ -101,7 +120,8 @@ while [ $# -gt 0 ]; do
 done
 
 [ "$(id -u)" -eq 0 ] || die "run as root (sudo bash $0)"
-if ! command -v systemctl >/dev/null || [ ! -d /run/systemd/system ]; then die "MagpieBox needs systemd"; fi
+# --tools-only also runs without systemd (CI checks the list in a container).
+if [ "$TOOLS_ONLY" -eq 0 ] && { ! command -v systemctl >/dev/null || [ ! -d /run/systemd/system ]; }; then die "MagpieBox needs systemd"; fi
 
 # ------------------------------------------------------------------ system
 # Read in a subshell: os-release sets VERSION (e.g. "13 (trixie)"), which
@@ -165,6 +185,13 @@ install_units() {
   else
     if [ -f "$DISKD_UNIT" ]; then systemctl disable --now mb-diskd >/dev/null 2>&1 || true; rm -f "$DISKD_UNIT"; fi
     systemctl daemon-reload
+  fi
+  # SNMP polling settings asked for in the hub, applied as root.
+  local u
+  if [ -f "$sh/magpiebox-snmp.path" ]; then
+    for u in $SNMP_UNITS; do install -m 0644 "$sh/$u" "/etc/systemd/system/$u"; done
+    systemctl daemon-reload
+    systemctl enable --now magpiebox-snmp.path >/dev/null 2>&1 || true
   fi
   systemctl enable mb-hub >/dev/null 2>&1
 }
@@ -241,7 +268,20 @@ if [ "$UNINSTALL" -eq 1 ]; then
   v=$(installed_version); say "Removing MagpieBox${v:+ $v}"
   systemctl disable --now mb-hub 2>/dev/null || true
   systemctl disable --now mb-diskd 2>/dev/null || true
+  systemctl disable --now magpiebox-snmp.path 2>/dev/null || true
+  # SNMP polling asks the hub through mbctl: it stops with the hub.
+  if [ -f /etc/systemd/system/snmpd.service.d/magpiebox.conf ]; then
+    systemctl disable --now snmpd 2>/dev/null || true
+    rm -f /etc/systemd/system/snmpd.service.d/magpiebox.conf /etc/snmp/magpiebox-snmpd.conf /var/lib/snmp/magpiebox.json /var/lib/snmp/magpiebox-ca.crt
+  fi
+  rm -f /etc/systemd/system/magpiebox-snmp.path /etc/systemd/system/magpiebox-snmp.service
   rm -f "$UNIT" "$DISKD_UNIT" "$PREFIX/bin/mb-hub" "$PREFIX/bin/mbctl"
+  # The downloaded database tools (links into $LIB/tools) and the
+  # PostgreSQL repository entry; distribution packages stay installed.
+  for f in "$PREFIX"/bin/*; do
+    [ -L "$f" ] && case "$(readlink "$f")" in "$LIB/tools/"*) rm -f "$f" ;; esac
+  done
+  rm -f /etc/apt/sources.list.d/magpiebox-pgdg.sources /etc/apt/preferences.d/magpiebox-pgdg /etc/apt/keyrings/magpiebox-pgdg.asc
   rm -rf "$LIB" "$PREFIX/share/magpiebox"
   systemctl daemon-reload
   if [ "$PURGE" -eq 1 ]; then
@@ -302,36 +342,226 @@ if [ "$ROLLBACK" -eq 1 ]; then
 fi
 
 # ------------------------------------------------------------------ packages
-install_packages() {
-  say "Installing the packages MagpieBox uses"
+# What this script itself needs before it can fetch and check a release.
+bootstrap_packages() {
+  local need=() p
+  for p in curl:curl ssh-keygen:openssh-client gpg:gpg tar:tar unzip:unzip bzip2:bzip2; do
+    command -v "${p%%:*}" >/dev/null || need+=("${p#*:}")
+  done
+  [ -e /etc/ssl/certs/ca-certificates.crt ] || need+=(ca-certificates)
+  [ ${#need[@]} -eq 0 ] && return 0
   export DEBIAN_FRONTEND=noninteractive
-  local pkgs
-  pkgs=(ca-certificates curl bzip2 unzip smartmontools util-linux e2fsprogs xfsprogs
-        gdisk parted udev openssh-client)
-  if [ "$MINIMAL" -eq 0 ]; then
-    pkgs+=(nfs-common cifs-utils fuse3)
-  fi
-  if [ "$DB_CLIENTS" -eq 1 ]; then
-    pkgs+=(postgresql-client mariadb-client sqlite3 redis-tools)
-  fi
   apt-get update -qq
-  apt-get install -y -qq --no-install-recommends "${pkgs[@]}" >/dev/null
+  apt-get install -y -qq --no-install-recommends "${need[@]}" >/dev/null
+}
+
+# The programs the hub runs: share/hub-tools.txt lists each with where it
+# comes from. Everything with an apt, pgdg or download source is installed
+# (or brought up to date) on every install and upgrade.
+TOOLS_LIST=""
+find_tools_list() {
+  local f
+  for f in "${SRC:+$SRC/share/hub-tools.txt}" "$here/share/hub-tools.txt" "$here/hub-tools.txt"; do
+    [ -n "$f" ] && [ -f "$f" ] && { TOOLS_LIST=$f; return 0; }
+  done
+  return 1
+}
+apt_has() { apt-cache policy "$1" 2>/dev/null | awk '/Candidate:/ {print $2}' | grep -qv '^(none)$'; }
+installed() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'ok installed'; }
+fetch_checked() { # URL SHA256 FILE
+  curl -fsSL --retry 3 -o "$3" "$1" && echo "$2  $3" | sha256sum -c - >/dev/null 2>&1
+}
+# A tool in /usr/local/bin, unless someone put their own program there.
+link_tool() { # TARGET NAME
+  local dst="$PREFIX/bin/$2"
+  if [ -e "$dst" ] && [ ! -L "$dst" ]; then warn "$dst is not MagpieBox's: left as it is"; return 0; fi
+  ln -sfn "$1" "$dst"
+}
+# Keep only this version of a downloaded tool.
+prune_tool() { # PREFIX KEEP
+  find "$LIB/tools" -mindepth 1 -maxdepth 1 -name "$1-*" ! -name "$2" -exec rm -rf {} + 2>/dev/null || true
+}
+unpack_tool() { # TARBALL DIR MEMBER...
+  local tb=$1 dir=$2; shift 2
+  rm -rf "$dir.new"; mkdir -p "$dir.new"
+  tar -xzf "$tb" -C "$dir.new" "$@" || { rm -rf "$dir.new"; return 1; }
+  rm -rf "$dir"; mv "$dir.new" "$dir"
+}
+
+# PostgreSQL's own repository, for the newest pg_dump: a newer pg_dump
+# backs up every older server, an older one refuses a newer server.
+# Only its PostgreSQL client packages are taken from it (apt pinning).
+setup_pgdg() {
+  local codename key=/etc/apt/keyrings/magpiebox-pgdg.asc fpr
+  # shellcheck source=/dev/null
+  codename=$(. /etc/os-release; echo "${VERSION_CODENAME:-}")
+  [ -n "$codename" ] || return 1
+  if curl -fsSL --retry 3 -o "$WORK/pgdg.asc" https://www.postgresql.org/media/keys/ACCC4CF8.asc; then
+    fpr=$(gpg --show-keys --with-colons "$WORK/pgdg.asc" 2>/dev/null | awk -F: '/^fpr:/ {print $10; exit}')
+    if [ "$fpr" != "$PGDG_KEY_FPR" ]; then
+      warn "the PostgreSQL repository key has another fingerprint ($fpr): not used"
+      return 1
+    fi
+    install -D -m 0644 "$WORK/pgdg.asc" "$key"
+  fi
+  [ -s "$key" ] || return 1
+  cat > /etc/apt/sources.list.d/magpiebox-pgdg.sources <<PGDG
+# Added by MagpieBox (install.sh): the newest PostgreSQL client tools.
+Types: deb
+URIs: https://apt.postgresql.org/pub/repos/apt
+Suites: ${codename}-pgdg
+Components: main
+Signed-By: $key
+PGDG
+  cat > /etc/apt/preferences.d/magpiebox-pgdg <<'PREF'
+# Added by MagpieBox (install.sh): only the PostgreSQL client comes from
+# apt.postgresql.org; everything else stays with the distribution.
+Package: *
+Pin: origin apt.postgresql.org
+Pin-Priority: 100
+
+Package: postgresql-client postgresql-client-* postgresql-client-common postgresql-common libpq5 pgdg-keyring
+Pin: origin apt.postgresql.org
+Pin-Priority: 500
+PREF
+  chmod 0644 /etc/apt/sources.list.d/magpiebox-pgdg.sources /etc/apt/preferences.d/magpiebox-pgdg
+}
+remove_pgdg() {
+  rm -f /etc/apt/sources.list.d/magpiebox-pgdg.sources /etc/apt/preferences.d/magpiebox-pgdg /etc/apt/keyrings/magpiebox-pgdg.asc
+}
+
+download_rclone() {
+  local have="" f sum
+  if [ -x "$RCLONE" ]; then have=$("$RCLONE" version 2>/dev/null | awk 'NR==1 {print $2}' | tr -d v); fi
+  if [ -n "$have" ] && ver_ge "$have" "$RCLONE_VERSION"; then return 0; fi
+  f="rclone-v${RCLONE_VERSION}-linux-${ARCH}.zip"
+  case "$ARCH" in amd64) sum=$RCLONE_SHA256_amd64 ;; *) sum=$RCLONE_SHA256_arm64 ;; esac
+  fetch_checked "https://downloads.rclone.org/v${RCLONE_VERSION}/$f" "$sum" "$WORK/$f" || return 1
+  unzip -q -j -o "$WORK/$f" "${f%.zip}/rclone" -d "$WORK" || return 1
+  install -m 0755 "$WORK/rclone" "$RCLONE"
+}
+download_mongodb_database_tools() {
+  local a=x86_64 sum=$MONGO_TOOLS_SHA256_amd64 name dir
+  [ "$ARCH" = arm64 ] && { a=arm64; sum=$MONGO_TOOLS_SHA256_arm64; }
+  # The Ubuntu 24.04 build: MongoDB has no Debian build for arm64, and it
+  # runs on Debian 13 as well.
+  name="mongodb-database-tools-ubuntu2404-$a-$MONGO_TOOLS_VERSION"; dir="$LIB/tools/$name"
+  if [ ! -x "$dir/bin/mongodump" ]; then
+    fetch_checked "https://fastdl.mongodb.org/tools/db/$name.tgz" "$sum" "$WORK/mongo-tools.tgz" || return 1
+    unpack_tool "$WORK/mongo-tools.tgz" "$dir" --strip-components=1 \
+      "$name/bin/mongodump" "$name/bin/mongorestore" "$name/LICENSE.md" "$name/THIRD-PARTY-NOTICES" || return 1
+  fi
+  link_tool "$dir/bin/mongodump" mongodump; link_tool "$dir/bin/mongorestore" mongorestore
+  prune_tool mongodb-database-tools "$name"
+}
+download_mongosh() {
+  local a=x64 sum=$MONGOSH_SHA256_amd64 name dir
+  [ "$ARCH" = arm64 ] && { a=arm64; sum=$MONGOSH_SHA256_arm64; }
+  name="mongosh-$MONGOSH_VERSION-linux-$a"; dir="$LIB/tools/$name"
+  if [ ! -x "$dir/bin/mongosh" ]; then
+    fetch_checked "https://github.com/mongodb-js/mongosh/releases/download/v$MONGOSH_VERSION/$name.tgz" "$sum" "$WORK/mongosh.tgz" || return 1
+    # Without mongosh_crypt_v1.so (Queryable Encryption, under MongoDB's
+    # commercial licence): MagpieBox never uses it.
+    unpack_tool "$WORK/mongosh.tgz" "$dir" --strip-components=1 \
+      "$name/bin/mongosh" "$name/LICENSE-mongosh" "$name/THIRD_PARTY_NOTICES" || return 1
+  fi
+  link_tool "$dir/bin/mongosh" mongosh
+  prune_tool mongosh "$name"
+}
+download_influx_cli() {
+  local sum=$INFLUX_CLI_SHA256_amd64 name dir
+  [ "$ARCH" = arm64 ] && sum=$INFLUX_CLI_SHA256_arm64
+  name="influx-cli-$INFLUX_CLI_VERSION"; dir="$LIB/tools/$name"
+  if [ ! -x "$dir/influx" ]; then
+    fetch_checked "https://dl.influxdata.com/influxdb/releases/influxdb2-client-$INFLUX_CLI_VERSION-linux-$ARCH.tar.gz" "$sum" "$WORK/influx.tgz" || return 1
+    unpack_tool "$WORK/influx.tgz" "$dir" ./influx ./LICENSE || return 1
+  fi
+  link_tool "$dir/influx" influx
+  prune_tool influx-cli "$name"
+}
+
+# Programs of the list that are not where the hub looks for them.
+MISSING_TOOLS=()
+check_tools() {
+  local prog src rest
+  MISSING_TOOLS=()
+  while read -r prog src rest; do
+    case "$prog" in ''|'#'*|-) continue ;; esac
+    case "$src" in apt:*|pgdg:*|download:*) ;; *) continue ;; esac
+    PATH="$PREFIX/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin" command -v "$prog" >/dev/null \
+      || MISSING_TOOLS+=("$prog ($src)")
+  done < "$TOOLS_LIST"
+}
+
+install_requirements() {
+  find_tools_list || die "no hub-tools.txt next to install.sh or in the release"
+  say "Installing the programs MagpieBox uses (share/hub-tools.txt)"
+  export DEBIAN_FRONTEND=noninteractive
+  local prog src rest pkgs=() pgdg=() downloads=() alt a had_snmpd=0 p
+  installed snmpd && had_snmpd=1
+  apt-get update -qq || die "apt-get update failed"
+  while read -r prog src rest; do
+    case "$prog" in ''|'#'*) continue ;; esac
+    case "$src" in
+      apt:*|lib:*)
+        alt=${src#*:}; p=""
+        IFS='|' read -r -a cands <<< "$alt"
+        for a in "${cands[@]}"; do apt_has "$a" && { p=$a; break; }; done
+        if [ -n "$p" ]; then pkgs+=("$p"); else warn "no package ${alt//|/ or } here (for $prog)"; fi ;;
+      pgdg:*) pgdg+=("${src#pgdg:}") ;;
+      download:*) downloads+=("${src#download:}") ;;
+    esac
+  done < "$TOOLS_LIST"
+  if [ ${#pgdg[@]} -gt 0 ]; then
+    if setup_pgdg && apt-get update -qq; then
+      say "PostgreSQL client from apt.postgresql.org"
+    else
+      warn "apt.postgresql.org could not be used: the distribution's PostgreSQL client is installed (it cannot back up newer servers)"
+      remove_pgdg; apt-get update -qq || true
+    fi
+    pkgs+=("${pgdg[@]}")
+  fi
+  mapfile -t pkgs < <(printf '%s\n' "${pkgs[@]}" | sort -u)
+  apt-get install -y -qq --no-install-recommends "${pkgs[@]}" >/dev/null || die "the packages could not be installed (apt-get install ${pkgs[*]})"
   # nfs-common pulls in rpcbind, which listens on port 111 on every interface
   # (finding F-001). The hub needs none: NFSv4 locks inside the protocol and
   # the hub mounts NFSv3 with `nolock` (restic locks with its own files).
-  if [ "$KEEP_RPCBIND" -eq 0 ] && dpkg-query -W -f='${Status}' rpcbind 2>/dev/null | grep -q 'ok installed'; then
+  if [ "$KEEP_RPCBIND" -eq 0 ] && installed rpcbind && [ -d /run/systemd/system ]; then
     systemctl disable --now rpcbind.socket rpcbind.service >/dev/null 2>&1 || true
     systemctl mask rpcbind.socket rpcbind.service >/dev/null 2>&1 || true
     say "rpcbind turned off (port 111); --keep-rpcbind keeps it"
   fi
+  # snmpd stays off until an admin turns SNMP polling on (Settings >
+  # Monitoring); a hub that already had it keeps its state.
+  if [ "$had_snmpd" -eq 0 ] && installed snmpd && [ -d /run/systemd/system ]; then
+    systemctl disable --now snmpd >/dev/null 2>&1 || true
+  fi
+  install -d -m 0755 "$LIB/tools"
+  mapfile -t downloads < <(printf '%s\n' "${downloads[@]}" | sort -u)
+  for p in "${downloads[@]}"; do
+    "download_${p//-/_}" || warn "$p could not be downloaded; run this script again with --tools-only to retry"
+  done
+  check_tools
+  if [ ${#MISSING_TOOLS[@]} -gt 0 ]; then
+    warn "not installed: ${MISSING_TOOLS[*]}"
+  else
+    say "Every program in the list is installed"
+  fi
 }
 
-# On an upgrade the checks below come first, so the hub is stopped right
-# after the "idle" check; a new install needs curl and ssh-keygen first.
-PKGS_DONE=0
-if [ -z "$(installed_version)" ] || ! command -v curl >/dev/null || ! command -v ssh-keygen >/dev/null; then
-  install_packages; PKGS_DONE=1
+# ------------------------------------------------------------------ tools only
+if [ "$TOOLS_ONLY" -eq 1 ]; then
+  here=$(cd "$(dirname "$0")" && pwd)
+  WORK=$(mktemp -d /var/tmp/magpiebox-tools.XXXXXX)
+  trap 'rm -rf "$WORK"' EXIT
+  RCLONE="$PREFIX/bin/rclone"
+  bootstrap_packages
+  install_requirements
+  [ ${#MISSING_TOOLS[@]} -eq 0 ] || exit 1
+  exit 0
 fi
+
+bootstrap_packages
 
 # The tarball must match SHA256SUMS next to it, and SHA256SUMS must carry
 # the release key's signature (SHA256SUMS.sig). A development build of this
@@ -443,6 +673,11 @@ check_space() {
   [ "$(free_kb "$LIB")" -ge "$need" ] \
     || die "not enough free space in $LIB: $((need / 1024)) MB needed, $(( $(free_kb "$LIB") / 1024 )) MB free (nothing was changed)"
 }
+# The programs every feature needs, before anything is stopped (installing
+# them changes nothing the running hub uses).
+RCLONE="$PREFIX/bin/rclone"
+install_requirements
+
 check_space
 
 # Running work: backups, restores, a disk being formatted. The hold makes
@@ -478,7 +713,6 @@ if [ -n "$OLD" ] && [ "$FORCE" -eq 0 ] && systemctl is-active -q mb-hub && [ -f 
   [ -z "$q" ] || say "$q job(s) waiting to start will start after the upgrade"
 fi
 
-[ "$PKGS_DONE" -eq 1 ] || install_packages
 
 # ------------------------------------------------------------------ restic
 restic_version() { "$1" version 2>/dev/null | awk '{print $2}'; }
@@ -509,23 +743,6 @@ if [ -z "$RESTIC" ]; then
 fi
 say "restic $(restic_version "$RESTIC") at $RESTIC"
 
-# ------------------------------------------------------------------ rclone
-RCLONE="$PREFIX/bin/rclone"
-if [ "$MINIMAL" -eq 0 ]; then
-  have=""
-  if [ -x "$RCLONE" ]; then have=$("$RCLONE" version 2>/dev/null | awk 'NR==1 {print $2}' | tr -d v); fi
-  if [ -z "$have" ] || ! ver_ge "$have" "$RCLONE_VERSION"; then
-    say "Installing rclone $RCLONE_VERSION (Nextcloud, ownCloud, Google Drive, OneDrive, …)"
-    f="rclone-v${RCLONE_VERSION}-linux-${ARCH}.zip"
-    case "$ARCH" in amd64) sum=$RCLONE_SHA256_amd64 ;; *) sum=$RCLONE_SHA256_arm64 ;; esac
-    curl -fsSL -o "$WORK/$f" "https://downloads.rclone.org/v${RCLONE_VERSION}/$f" \
-      || die "rclone download failed (or run with --minimal)"
-    echo "$sum  $WORK/$f" | sha256sum -c - >/dev/null || die "rclone does not match its checksum"
-    unzip -q -j -o "$WORK/$f" "${f%.zip}/rclone" -d "$WORK"
-    install -m 0755 "$WORK/rclone" "$RCLONE"
-  fi
-fi
-
 # ------------------------------------------------------------------ stage
 # The new release goes into its own folder first; nothing running changes.
 check_space
@@ -539,6 +756,8 @@ install -m 0755 "$SRC/bin/mb-hub" "$REL/bin/mb-hub"
 # Agents and their restic, offered to other machines by the hub.
 if [ -d "$SRC/agents" ]; then cp -a "$SRC/agents" "$REL/agents"; else mkdir -p "$REL/agents"; fi
 if [ -f "$SRC/share/hub.toml.example" ]; then install -m 0644 "$SRC/share/hub.toml.example" "$REL/share/"; fi
+# The program list: `install.sh --tools-only` here repairs a hub.
+if [ -f "$TOOLS_LIST" ]; then install -m 0644 "$TOOLS_LIST" "$REL/share/hub-tools.txt"; fi
 for d in grafana prometheus snmp docs; do
   if [ -d "$SRC/share/$d" ]; then cp -a "$SRC/share/$d" "$REL/share/"; fi
 done
@@ -547,6 +766,7 @@ install -m 0644 "$SRC/share/mb-hub.service" "$REL/share/"
 [ -f "$SRC/install.sh" ] && install -m 0755 "$SRC/install.sh" "$REL/share/install.sh"
 # The disk helper (ADR-012): the hub itself has no mount rights.
 [ -f "$SRC/share/mb-diskd.service" ] && install -m 0644 "$SRC/share/mb-diskd.service" "$REL/share/"
+for u in $SNMP_UNITS; do [ -f "$SRC/share/$u" ] && install -m 0644 "$SRC/share/$u" "$REL/share/"; done
 sync -f "$REL" 2>/dev/null || sync
 : > "$REL/.complete"
 STAGING=0

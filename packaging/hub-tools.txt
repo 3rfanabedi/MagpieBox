@@ -1,0 +1,127 @@
+# Every program MagpieBox runs, and where it comes from. This list is the
+# one place that says what a hub needs:
+#
+#  - install.sh installs every apt, pgdg and download line, on a new
+#    install and on every upgrade, so a feature works the day it ships;
+#  - the hub shows the state of each (Settings > About > Tools on this hub);
+#  - a test fails when the code runs a program that is not listed here.
+#
+# A new feature that runs a new program adds its line here, in the same
+# change. Columns: program, source, what it is for.
+#
+# Sources:
+#   apt:PKG        a package from the distribution (Debian 13, Ubuntu 24.04);
+#                  apt:A|B takes the first one the distribution has
+#   pgdg:PKG       a package from PostgreSQL's own repository
+#                  (apt.postgresql.org): its newest client also backs up
+#                  every older server
+#   download:NAME  a pinned upstream release, checksum checked (install.sh
+#                  has its version and checksums)
+#   release        shipped in the MagpieBox release itself
+#   server         runs on the machine being backed up (through the agent
+#                  there), never on the hub: the server writes the backup
+#                  on its own disk, or the program belongs to the platform
+#   lib            not a program: a library a download needs
+#
+# program            source                                    used for
+
+# The hub itself
+mb-hub               release                                   the hub
+mbctl                release                                   the command-line tool, upgrades, SNMP polling
+restic               release                                   backups, restores, checks
+bash                 apt:bash                                  mbctl, install.sh
+stty                 apt:coreutils                             mbctl password prompts
+env                  apt:coreutils                             tools without restic's password in their environment
+chown                apt:coreutils                             restored files keep their owner
+rm                   apt:coreutils                             removing staged database files
+ln                   apt:coreutils                             SQLite restores
+tar                  apt:tar                                   restores to a folder, upgrades
+curl                 apt:curl                                  downloads, CouchDB and Elasticsearch
+systemctl            apt:systemd                               services
+systemd-run          apt:systemd                               jobs in their own control group
+runuser              apt:util-linux                            tools as another OS user
+setpriv              apt:util-linux                            tools without extra rights
+
+# Storage
+mount                apt:mount                                 network shares and disks
+umount               apt:mount                                 network shares and disks
+mount.nfs            apt:nfs-common                            NFS storage and sources
+mount.cifs           apt:cifs-utils                            SMB storage and sources
+fusermount3          apt:fuse3                                 cloud storage used as a source (rclone mount)
+rclone               download:rclone                           Nextcloud, ownCloud, WebDAV, Google Drive, OneDrive and other cloud storage
+ssh                  apt:openssh-client                        SFTP storage and sources, hypervisors by SSH
+ssh-keygen           apt:openssh-client                        SSH keys, release signatures
+ssh-keyscan          apt:openssh-client                        SFTP host keys
+
+# USB disks
+smartctl             apt:smartmontools                         disk health and quick scans
+udevadm              apt:udev                                  plugged-in disks
+wipefs               apt:util-linux                            formatting
+parted               apt:parted                                formatting
+partprobe            apt:parted                                formatting
+mkfs.ext4            apt:e2fsprogs                             formatting (ext4)
+e2fsck               apt:e2fsprogs                             disk checks (ext4)
+mkfs.xfs             apt:xfsprogs                              formatting (XFS)
+xfs_repair           apt:xfsprogs                              disk checks (XFS)
+
+# Monitoring
+snmptrap             apt:snmp                                  SNMP trap channels
+snmpd                apt:snmpd                                 SNMP polling (off until turned on in Settings > Monitoring)
+
+# Databases, backed up from the hub over the network
+pg_dump              pgdg:postgresql-client                    PostgreSQL backups
+pg_dumpall           pgdg:postgresql-client                    PostgreSQL roles and tablespaces
+pg_basebackup        pgdg:postgresql-client                    PostgreSQL physical backups
+pg_restore           pgdg:postgresql-client                    PostgreSQL restores
+psql                 pgdg:postgresql-client                    PostgreSQL logins and restores
+pg_receivewal        pgdg:postgresql-client                    PostgreSQL point in time (WAL archive)
+mariadb              apt:mariadb-client                        MySQL and MariaDB logins and restores
+mariadb-dump         apt:mariadb-client                        MySQL and MariaDB backups
+mariadb-binlog       apt:mariadb-client                        MySQL and MariaDB point in time
+mysql                server                                    MySQL's own client (mariadb is used on the hub)
+mysqldump            server                                    MySQL's own dumper (mariadb-dump is used on the hub)
+mysqlbinlog          server                                    MySQL's own binlog reader (mariadb-binlog is used on the hub)
+sqlite3              apt:sqlite3                               SQLite backups
+redis-cli            apt:redis-tools                           Redis and Valkey backups
+valkey-cli           server                                    Valkey's own client (redis-cli is used on the hub)
+etcdctl              apt:etcd-client                           etcd backups
+gbak                 apt:firebird4.0-utils|firebird3.0-utils   Firebird backups
+isql-fb              apt:firebird4.0-utils|firebird3.0-utils   Firebird logins
+isql                 server                                    Firebird's client under its upstream name
+mongodump            download:mongodb-database-tools           MongoDB backups
+mongorestore         download:mongodb-database-tools           MongoDB restores
+-                    lib:libgssapi-krb5-2                      MongoDB tools' Kerberos library
+mongosh              download:mongosh                          MongoDB logins and lists
+influx               download:influx-cli                       InfluxDB 2 backups
+
+# Databases whose server writes the backup on its own disk: the agent on
+# the database server runs these
+sqlcmd               server                                    SQL Server
+clickhouse-client    server                                    ClickHouse
+clickhouse           server                                    ClickHouse
+nodetool             server                                    Cassandra and ScyllaDB
+cqlsh                server                                    Cassandra and ScyllaDB
+neo4j-admin          server                                    Neo4j
+cypher-shell         server                                    Neo4j
+expdp                server                                    Oracle
+impdp                server                                    Oracle
+sqlplus              server                                    Oracle
+etcdutl              server                                    etcd: checking a restored snapshot (optional)
+
+# Platforms the agent backs up, on their own machines
+qm                   server                                    Proxmox VMs
+pct                  server                                    Proxmox containers
+pveversion           server                                    Proxmox
+virsh                server                                    libvirt and KVM
+VBoxManage           server                                    VirtualBox
+xe                   server                                    XCP-ng and XenServer
+docker               server                                    databases and apps in Docker
+podman               server                                    databases and apps in Podman
+kubectl              server                                    databases in Kubernetes
+lxd                  server                                    LXD containers
+lxc-ls               server                                    LXC containers
+incus                server                                    Incus containers
+sh                   server                                    hooks and guest commands
+sc.exe               server                                    the Windows agent's service
+icacls.exe           server                                    the Windows agent's files
+taskkill.exe         server                                    the Windows agent's child processes

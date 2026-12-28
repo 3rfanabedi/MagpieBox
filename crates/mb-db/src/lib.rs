@@ -195,6 +195,12 @@ pub struct Load {
 /// The engine's tool `name`, by absolute path (restic's command has no
 /// `PATH`), or the package that provides it.
 fn tool(conn: &DbConn, names: &[&str], package: &str) -> Result<String, String> {
+    // Every program is in packaging/hub-tools.txt, which install.sh
+    // installs on every hub: a new one is added there first.
+    debug_assert!(
+        names.iter().all(|n| mb_proto::tools::known(n)),
+        "{names:?}: add the program to packaging/hub-tools.txt"
+    );
     if conn.container.is_some() {
         // Inside the container: its own PATH finds it.
         return Ok(names[0].to_string());

@@ -29,6 +29,15 @@ low-spec machines.
   `kill_on_drop`, and no busy loops or polling where an event will do.
 - **Pure logic stays pure.** Planning, retention and state machines live
   in `mb-core` / `mb-planner` without I/O, so they can be tested directly.
+- **A hub is complete after the installer.** Every program the hub runs
+  is listed in [`packaging/hub-tools.txt`](packaging/hub-tools.txt) with
+  where it comes from, and `install.sh` installs that list on every
+  install and upgrade. A feature that runs a new program adds its line in
+  the same change (a pinned download also gets a `download_<name>`
+  function in `install.sh`, with its checksums). The test
+  `every_program_the_code_runs_is_in_the_list` (in `mb-proto`) fails until
+  it is there, and CI installs the whole list on Debian 13 and Ubuntu
+  24.04. Users never install anything by hand.
 - **The UI uses the API.** The web app talks only to `/api/v1` and the
   event stream, so everything it does can also be scripted.
 - **No secrets** (passwords, repository passwords, tokens, private keys)
