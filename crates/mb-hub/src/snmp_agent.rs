@@ -173,6 +173,18 @@ fn check(r: &Request) -> HubResult<()> {
 }
 
 /// How snmpd's `mbctl snmp-pass` reaches this hub: on this machine.
+/// What magpiebox-snmp.sh reads. snmpd writes OIDs with a leading dot.
+fn request_text(r: &Request, hub: &str, token: &str) -> String {
+    format!(
+        "action=on\nlisten={}\nuser={}\nauth={}\npriv={}\nhub={hub}\ntoken={token}\nbase=.{}\n",
+        r.listen,
+        r.user.trim(),
+        r.auth_password,
+        r.priv_password,
+        mb_notify::snmp::DEFAULT_BASE_OID.trim_start_matches('.'),
+    )
+}
+
 fn hub_url(state: &AppState) -> String {
     let l = state.cfg.server.listen;
     let scheme = if matches!(state.cfg.server.tls, TlsMode::Off) {
@@ -267,15 +279,7 @@ pub async fn set(state: &Arc<AppState>, caller: &Caller, r: Request) -> HubResul
         })
         .await?;
     let text = match token {
-        Some(token) => format!(
-            "action=on\nlisten={}\nuser={}\nauth={}\npriv={}\nhub={}\ntoken={token}\nbase={}\n",
-            r.listen,
-            r.user.trim(),
-            r.auth_password,
-            r.priv_password,
-            hub_url(state),
-            mb_notify::snmp::DEFAULT_BASE_OID,
-        ),
+        Some(token) => request_text(&r, &hub_url(state), &token),
         None => "action=off\n".to_string(),
     };
     write_request(&dir(state), &text)?;
@@ -308,6 +312,60 @@ mod tests {
         assert!(check(&req("monitor", "Auth\"pass1", "Privpass-2", "local")).is_err());
         assert!(check(&req("monitor", "Auth pass1", "Privpass-2", "local")).is_err());
         assert!(check(&req("monitor", "Same-pass1", "Same-pass1", "local")).is_err());
+    }
+
+    /// The root script takes what the hub writes, and refuses what `check`
+    /// refuses (it runs the real script in its --validate mode).
+    #[test]
+    fn the_root_service_accepts_what_the_hub_writes() {
+        let script = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../packaging/snmp/magpiebox-snmp.sh"
+        );
+        let d = tempfile::tempdir().unwrap();
+        let run = |text: &str| {
+            let f = d.path().join("request");
+            std::fs::write(&f, text).unwrap();
+            let o = std::process::Command::new("bash")
+                .arg(script)
+                .arg("--validate")
+                .arg(&f)
+                .output()
+                .unwrap();
+            (
+                o.status.success(),
+                String::from_utf8_lossy(&o.stderr).to_string(),
+            )
+        };
+        let token = format!("{}{}", crate::users::API_TOKEN_PREFIX, "a".repeat(32));
+        for hub in [
+            "https://127.0.0.1:8443",
+            "http://127.0.0.1:8080",
+            "https://[fd00::5]:8443",
+            "https://10.1.2.3:443",
+        ] {
+            for listen in ["local", "all"] {
+                let text = request_text(
+                    &req("monitor", "Auth.pass~1", "Priv:pass/2", listen),
+                    hub,
+                    &token,
+                );
+                assert_eq!(run(&text), (true, String::new()), "{hub} {listen}");
+            }
+        }
+        assert!(run("action=off\n").0);
+        let bad = request_text(
+            &req("monitor", "Auth\"pass1", "Privpass-2", "local"),
+            "https://127.0.0.1:8443",
+            &token,
+        );
+        assert!(!run(&bad).0);
+        let bad = request_text(
+            &req("monitor", "Authpass-1", "Privpass-2", "local"),
+            "https://x:1;reboot",
+            &token,
+        );
+        assert!(!run(&bad).0);
     }
 
     #[test]

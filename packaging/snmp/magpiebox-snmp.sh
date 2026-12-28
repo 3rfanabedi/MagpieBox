@@ -33,11 +33,19 @@ status() { # STATE MESSAGE
   } > "$STATUS.new" && mv -f "$STATUS.new" "$STATUS"
 }
 fail() { status error "$1"; exit 0; }
-# The request is used once, whatever happens.
-trap 'rm -f "$REQ"' EXIT
+# --validate FILE: check a request the way the hub writes it (tests), and
+# change nothing.
+VALIDATE=0
+if [ "${1:-}" = --validate ]; then
+  VALIDATE=1 REQ=${2:?--validate FILE}
+  fail() { printf '%s\n' "$1" >&2; exit 1; }
+else
+  # The request is used once, whatever happens.
+  trap 'rm -f "$REQ"' EXIT
+fi
 
 [ -f "$REQ" ] || exit 0
-[ "$(stat -c %u "$REQ")" = 0 ] || fail "the request is not root's"
+[ "$VALIDATE" = 1 ] || [ "$(stat -c %u "$REQ")" = 0 ] || fail "the request is not root's"
 while IFS='=' read -r k v; do
   case "$k" in
     action) action=$v ;; listen) listen=$v ;; user) user=$v ;;
@@ -45,7 +53,25 @@ while IFS='=' read -r k v; do
     base) base=$v ;;
   esac
 done < "$REQ"
-rm -f "$REQ"
+[ "$VALIDATE" = 1 ] || rm -f "$REQ"
+
+case "$action" in
+  off) ;;
+  on)
+    [[ $listen =~ ^(local|all)$ ]] || fail "listen must be local or all"
+    [[ $user =~ ^[A-Za-z0-9_-]{1,32}$ ]] || fail "the user name may have letters, digits, - and _ (up to 32)"
+    pw='^[A-Za-z0-9._~!@#%^*+=:,/-]{8,64}$'
+    [[ $auth =~ $pw ]] || fail "the authentication password needs 8 to 64 characters (letters, digits, ._~!@#%^*+=:,/-)"
+    [[ $priv =~ $pw ]] || fail "the privacy password needs 8 to 64 characters (letters, digits, ._~!@#%^*+=:,/-)"
+    # (A ']' first in a bracket expression is literal; '\]' would end it.)
+    hub_re='^https?://[][A-Za-z0-9.:-]+:[0-9]{1,5}$'
+    [[ $hub =~ $hub_re ]] || fail "bad hub address"
+    [[ $token =~ ^[A-Za-z0-9_-]{16,200}$ ]] || fail "bad token"
+    [[ $base =~ ^(\.[0-9]{1,10}){4,30}$ ]] || fail "bad base OID"
+    ;;
+  *) fail "unknown action" ;;
+esac
+[ "$VALIDATE" = 0 ] || exit 0
 
 [ -x /usr/sbin/snmpd ] || fail "snmpd is not installed: sudo bash /usr/local/share/magpiebox/install.sh --tools-only"
 
@@ -65,14 +91,6 @@ case "$action" in
   *) fail "unknown action" ;;
 esac
 
-[[ $listen =~ ^(local|all)$ ]] || fail "listen must be local or all"
-[[ $user =~ ^[A-Za-z0-9_-]{1,32}$ ]] || fail "the user name may have letters, digits, - and _ (up to 32)"
-pw='^[A-Za-z0-9._~!@#%^*+=:,/-]{8,64}$'
-[[ $auth =~ $pw ]] || fail "the authentication password needs 8 to 64 characters (letters, digits, ._~!@#%^*+=:,/-)"
-[[ $priv =~ $pw ]] || fail "the privacy password needs 8 to 64 characters (letters, digits, ._~!@#%^*+=:,/-)"
-[[ $hub =~ ^https?://[A-Za-z0-9.:\[\]-]+:[0-9]{1,5}$ ]] || fail "bad hub address"
-[[ $token =~ ^[A-Za-z0-9_-]{16,200}$ ]] || fail "bad token"
-[[ $base =~ ^(\.[0-9]{1,10}){4,30}$ ]] || fail "bad base OID"
 id "$SNMP_USER" >/dev/null 2>&1 || fail "the $SNMP_USER account is missing (reinstall snmpd)"
 
 if [ "$listen" = all ]; then addr="udp:161,udp6:161"; else addr="udp:127.0.0.1:161,udp6:[::1]:161"; fi
