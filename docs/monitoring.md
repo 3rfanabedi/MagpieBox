@@ -104,7 +104,7 @@ For network monitors (Zabbix, LibreNMS, PRTG, Nagios/Icinga with snmptt,
 OpenNMS, plain snmptrapd). The hub sends each routed event as an
 `mbEventTrap` notification of [MAGPIEBOX-MIB](../packaging/snmp/MAGPIEBOX-MIB.txt)
 with severity, type, title, text, site, time and sequence number. It uses
-net-snmp's `snmptrap` (`apt install snmp`), proven SNMPv3 code, rather than
+net-snmp's `snmptrap` (installed with every hub), proven SNMPv3 code, rather than
 an SNMP stack of its own.
 
 - **v2c:** a community string. It travels in the clear.
@@ -239,7 +239,28 @@ work exactly as on any other server, and `mbctl snmp-pass` fills in the
 MagpieBox part through snmpd's `pass_persist` (it asks the hub at most
 every 15 seconds).
 
-On the hub machine (or any machine that reaches the hub):
+**On the hub, with a button.** snmpd is installed with every hub and
+stays off. In **Settings › Monitoring › SNMP**, an admin picks an SNMP v3
+user, an authentication password (SHA-256) and a privacy password (AES),
+and whether snmpd answers on this machine only or on every interface (UDP
+161), then turns it on. MagpieBox then:
+
+- runs snmpd with its own configuration only
+  (`/etc/snmp/magpiebox-snmpd.conf`, through a drop-in for `snmpd.service`):
+  that v3 user, read-only, the system group and the MagpieBox tree, and
+  none of the distribution's defaults (no community "public");
+- makes a read-only API token for `mbctl snmp-pass` (named "SNMP polling
+  (snmpd)", under the admin who turned it on; turning off or changing the
+  settings revokes it);
+- records the change in the audit log.
+
+The hub itself stays sandboxed: it writes the request into
+`/var/lib/magpiebox/snmp/`, and the root service `magpiebox-snmp`
+(`/usr/local/share/magpiebox/snmp/magpiebox-snmp.sh`) checks every value
+and applies it. *Turn off* stops snmpd and removes its MagpieBox files.
+
+**By hand** (other SNMP versions, other access rules, or snmpd on another
+machine that reaches the hub):
 
 1. Install snmpd: `apt install snmpd`, and set up its access as usual (e.g.
    a v3 user: `net-snmp-create-v3-user -ro -a SHA-256 -x AES magpiebox`).

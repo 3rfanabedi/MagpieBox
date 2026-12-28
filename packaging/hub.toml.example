@@ -123,3 +123,10 @@ call_timeout_seconds = 30
 # releases: a banner and an update.available event; nothing about this
 # site is sent. Turn the check off in Settings › Updates, or for good here:
 # check = false
+
+[tools]
+# The installer puts every program the hub's features use in place
+# (share/hub-tools.txt); the hub reports any that goes missing (Settings ›
+# About this hub, and Needs attention). Only a development hub that has
+# some of them on purpose turns that off:
+# check = false

@@ -241,6 +241,7 @@ async fn start_in_process(restic: PathBuf) -> InProcess {
     let mut cfg = Config::default();
     // Tests never call GitHub for releases (ADR-013 B).
     cfg.updates.check = false;
+    cfg.tools.check = false;
     cfg.storage.data_dir = root.join("data");
     cfg.agents.enabled = false;
     cfg.connections.run_dir = root.join("run");

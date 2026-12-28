@@ -246,6 +246,7 @@ pub async fn run_on(
     let listen = listener.local_addr()?;
     let scheme = if hub.tls.is_some() { "https" } else { "http" };
     tracing::info!(%listen, scheme, "MagpieBox hub listening");
+    crate::tools::log_missing(&state);
     if let Some(url) = state.cfg.updates.ignored_url() {
         tracing::warn!(
             url = %url,

@@ -154,6 +154,7 @@ async fn start_tls(
     let mut cfg = Config::default();
     // Tests never call GitHub for releases (ADR-013 B).
     cfg.updates.check = false;
+    cfg.tools.check = false;
     cfg.site.name = name.into();
     cfg.storage.data_dir = root.join("data");
     cfg.agents.enabled = false;

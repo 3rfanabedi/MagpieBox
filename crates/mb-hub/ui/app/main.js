@@ -31,7 +31,7 @@
     return { page: page, id: id, area: AREA[page] || page };
   }
 
-  var CORE = ['/status', '/backup/status', '/destinations', '/jobs?limit=300', '/repositories', '/plug-requests', '/backup-jobs', '/sources', '/schedules', '/events?limit=200', '/snapshots', '/agents', '/hypervisors', '/databases', '/assurance/copies', '/peers', '/updates', '/devices'];
+  var CORE = ['/status', '/backup/status', '/destinations', '/jobs?limit=300', '/repositories', '/plug-requests', '/backup-jobs', '/sources', '/schedules', '/events?limit=200', '/snapshots', '/agents', '/hypervisors', '/databases', '/assurance/copies', '/peers', '/updates', '/devices', '/system/tools'];
 
   /* Every check the hub can make from the data it has; nothing is guessed. */
   function evaluate(d) {
@@ -42,6 +42,8 @@
     var byId = A.index(dests);
 
     /* A newer release, or a withdrawn one running here (ADR-013 B). */
+    var tl = d['/system/tools'];
+    if (tl && tl.missing) issues.push({ severity: 'warning', title: tl.missing + (tl.missing === 1 ? ' program MagpieBox uses is' : ' programs MagpieBox uses are') + ' missing on this hub', detail: tl.tools.filter(function (x) { return !x.path; }).map(function (x) { return x.program; }).join(', ') + '. Install them again: ' + tl.repair, action: { label: 'See tools', href: '#settings/about' } });
     var up = d['/updates'], last = up && up.last;
     if (last && last.ours_withdrawn) issues.push({ severity: 'warning', title: 'MagpieBox ' + up.current + ' was withdrawn', detail: last.ours_withdrawn, action: { label: 'Updates', href: '#settings/updates' } });
     if (last && last.offer) issues.push({ severity: last.offer.security ? 'warning' : 'info', title: 'MagpieBox ' + last.offer.version + ' is available', detail: last.offer.security ? 'Security fix: ' + last.offer.security : 'This hub runs ' + up.current + '. Upgrade with ' + up.command + '.', action: { label: 'What’s new', href: '#settings/updates' } });

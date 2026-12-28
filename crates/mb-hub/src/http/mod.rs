@@ -66,6 +66,11 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/assurance/copies", get(assurance::api_copies))
         .route("/reports", get(assurance::api_reports))
         .route("/settings/site", put(api::set_site_name))
+        .route("/system/tools", get(api::system_tools))
+        .route(
+            "/monitoring/snmp-polling",
+            get(api::snmp_polling).put(api::set_snmp_polling),
+        )
         .route(
             "/settings/heartbeat",
             get(assurance::api_heartbeat).put(assurance::api_set_heartbeat),

@@ -33,6 +33,7 @@ async fn start(dir: &Path) -> (String, oneshot::Sender<()>, tokio::task::JoinHan
     let _ = rustls::crypto::ring::default_provider().install_default();
     let mut cfg = Config::default();
     cfg.updates.check = false;
+    cfg.tools.check = false;
     cfg.storage.data_dir = dir.to_path_buf();
     cfg.agents.listen = "127.0.0.1:0".parse().unwrap();
     cfg.server.tls = TlsMode::Off;

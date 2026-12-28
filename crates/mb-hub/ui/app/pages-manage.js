@@ -526,10 +526,14 @@
   var READY = ['postgresql', 'mysql', 'sqlserver', 'mongodb', 'redis', 'sqlite', 'etcd', 'firebird', 'couchdb', 'influxdb', 'clickhouse', 'elasticsearch', 'neo4j', 'cassandra', 'oracle'];
   var TOOLS = { postgresql: 'pg_dump, psql', mysql: 'mariadb-dump or mysqldump', sqlserver: 'sqlcmd from mssql-tools18', mongodb: 'mongodump, mongorestore, mongosh', etcd: 'etcdctl (etcd-client)', firebird: 'gbak and isql-fb (firebird-utils)', couchdb: 'curl', influxdb: 'influx (influxdb2-cli)', clickhouse: 'clickhouse-client', elasticsearch: 'curl', neo4j: 'neo4j-admin and cypher-shell', cassandra: 'nodetool and cqlsh', oracle: 'expdp, impdp and sqlplus', redis: 'redis-cli or valkey-cli', sqlite: 'sqlite3' };
   var ADDRESS = { postgresql: 'db.lan:5432 or /var/run/postgresql', mysql: 'db.lan:3306 or /run/mysqld/mysqld.sock', sqlserver: 'localhost or localhost:1433', mongodb: 'db.lan:27017 or /tmp/mongodb-27017.sock', etcd: '127.0.0.1:2379', firebird: 'db.lan or db.lan:3050', couchdb: 'couch.lan:5984', influxdb: 'tsdb.lan:8086', clickhouse: 'localhost or localhost:9000', elasticsearch: 'localhost or es.lan:9200', neo4j: 'localhost or localhost:7687', cassandra: 'localhost or localhost:9042', oracle: 'localhost or db.lan:1521', redis: 'cache.lan:6379 or /run/redis/redis-server.sock' };
+  /* The server writes these engines' backups on its own disk, so their
+     tools run there (the agent on the database server). Every other
+     engine's client is installed on the hub (packaging/hub-tools.txt). */
+  var ON_SERVER = ['sqlserver', 'oracle', 'clickhouse', 'elasticsearch', 'neo4j', 'cassandra'];
   function dbRunsOn(c, agents) { return c.agent_id ? 'agent ' + ((agents[c.agent_id] || {}).name || '?') : 'this hub'; }
   function DatabaseDialog(p) {
     var x = p.conn, ct = x && x.container, agents = p.agents.filter(function (a) { return !a.revoked_at; });
-    var f = A.useForm({ name: x ? x.name : '', engine: x ? x.engine : 'postgresql', on: x ? (x.agent_id || 'hub') : (agents[0] || {}).id || 'hub',
+    var f = A.useForm({ name: x ? x.name : '', engine: x ? x.engine : 'postgresql', on: x ? (x.agent_id || 'hub') : 'hub',
       address: x ? x.address : '', username: x ? x.username : '', password: '', clear_password: false, os_user: x ? x.os_user : '',
       runtime: ct ? ct.runtime : '', cname: ct ? (ct.name || ct.pod || '') : '', namespace: ct && ct.namespace ? ct.namespace : 'default',
       sslmode: x && x.options.sslmode ? x.options.sslmode : '', tls: !!(x && x.options.tls === 'true'),
@@ -537,7 +541,7 @@
       authdb: x && x.options.auth_database ? x.options.auth_database : '',
       cacert: x && x.options.cacert || '', cert: x && x.options.cert || '', key: x && x.options.key || '',
       fbdbs: x && x.options.databases || '', estls: x && x.options.tls || 'true' });
-    var v = f.v, pg = v.engine === 'postgresql', redis = v.engine === 'redis', sqlite = v.engine === 'sqlite', ms = v.engine === 'sqlserver', mongo = v.engine === 'mongodb', etcd = v.engine === 'etcd', fb = v.engine === 'firebird', couch = v.engine === 'couchdb', influx = v.engine === 'influxdb', ch = v.engine === 'clickhouse', es = v.engine === 'elasticsearch', neo = v.engine === 'neo4j', cass = v.engine === 'cassandra', ora = v.engine === 'oracle';
+    var v = f.v, onServer = ON_SERVER.indexOf(v.engine) >= 0, pg = v.engine === 'postgresql', redis = v.engine === 'redis', sqlite = v.engine === 'sqlite', ms = v.engine === 'sqlserver', mongo = v.engine === 'mongodb', etcd = v.engine === 'etcd', fb = v.engine === 'firebird', couch = v.engine === 'couchdb', influx = v.engine === 'influxdb', ch = v.engine === 'clickhouse', es = v.engine === 'elasticsearch', neo = v.engine === 'neo4j', cass = v.engine === 'cassandra', ora = v.engine === 'oracle';
     function dbBody() {
       var container = !v.runtime || sqlite || ms || mongo || etcd || couch || influx || ch || es || neo || cass ? null : v.runtime === 'kubectl' ? { runtime: 'kubectl', namespace: v.namespace.trim(), pod: v.cname.trim() } : { runtime: v.runtime, name: v.cname.trim() };
       var body = { name: v.name.trim(), engine: v.engine, address: v.address.trim(), username: v.username.trim(), password: v.password, clear_password: !!v.clear_password,
@@ -548,17 +552,26 @@
       description: sqlite ? 'MagpieBox finds the SQLite files in a folder (or takes one file) and saves each as an SQL dump with sqlite3, read in one transaction while the application keeps writing.'
         : ms ? 'The server writes each database’s backup (BACKUP DATABASE … WITH CHECKSUM) into a folder on its own machine; MagpieBox saves the file and deletes it. So the tools run there: choose the agent on the SQL Server’s machine. The login is tried before anything is saved.'
         : redis ? 'MagpieBox asks the server for a snapshot (as a replica would, with ' + TOOLS.redis + ') and saves it as one RDB file. The login is tried before anything is saved.'
-        : 'MagpieBox logs in with the tools installed next to the server (' + TOOLS[v.engine] + ') and saves each database as its own snapshot. The login is tried before anything is saved.',
+        : 'MagpieBox logs in with the engine’s own tools (' + TOOLS[v.engine] + (onServer ? ', on the server’s machine' : ', installed on every hub') + ') and saves each database as its own snapshot. The login is tried before anything is saved.',
       onSubmit: function () { var body = dbBody(); return x ? put('/databases/' + x.id, body) : post('/databases', body); },
       onTest: function () { return post('/databases/test' + (x ? '?id=' + encodeURIComponent(x.id) : ''), dbBody()); },
       testKey: JSON.stringify(Object.assign({}, dbBody(), { name: '' })), onDone: p.onDone },
       h(A.Field, { label: 'Name', placeholder: 'e.g. app-db', bind: f.bind('name') }),
       h('div', { className: 'mb-field' }, h('label', { htmlFor: 'db-engine' }, 'Engine'),
-        h('select', { id: 'db-engine', className: 'mb-input', value: v.engine, disabled: !!x, onChange: function (e) { f.put('engine', e.target.value); } },
+        h('select', { id: 'db-engine', className: 'mb-input', value: v.engine, disabled: !!x, onChange: function (e) {
+            f.put('engine', e.target.value);
+            // Server-side engines run on an agent; the others on the hub, which has their tools.
+            if (ON_SERVER.indexOf(e.target.value) >= 0 && v.on === 'hub' && agents.length) f.put('on', agents[0].id);
+          } },
           Object.keys(ENGINES).map(function (k) { return h('option', { key: k, value: k, disabled: READY.indexOf(k) < 0 }, ENGINES[k] + (READY.indexOf(k) < 0 ? ' (coming)' : '')); }))),
-      h(A.Field, { label: 'Tools run on', bind: f.bind('on'), options: agents.map(function (a) { return [a.id, a.name + ' — agent' + (a.online ? '' : ' (offline)')]; }).concat([['hub', 'This hub']]),
-        hint: 'Usually the database server’s own machine (an agent there), or any machine with the tools that can reach it.',
-        help: 'The backup tools (' + (TOOLS[v.engine] || 'the engine’s own') + ') must be installed on that machine; MagpieBox never ships them. On the server’s own machine a local login (socket, peer or root) often needs no password. No agent there yet? Add one under Sources › Add source › Another machine.' }),
+      h(A.Field, { label: 'Tools run on', bind: f.bind('on'), options: [['hub', onServer ? 'This hub (only for a database running on the hub itself)' : 'This hub (its tools are installed)']].concat(agents.map(function (a) { return [a.id, a.name + ' — agent' + (a.online ? '' : ' (offline)')]; })),
+        hint: onServer ? 'The agent on the database server: this engine’s server writes the backup on its own disk, and the agent uses the tools installed with the database.'
+          : 'This hub reaches the server over the network with its own ' + (TOOLS[v.engine] || 'tools') + '. Or choose an agent, for example on the server’s machine.',
+        help: onServer ? 'MagpieBox saves the file the server writes (' + (TOOLS[v.engine] || 'the engine’s own tools') + ' run there). No agent there yet? Add one under Sources › Add source › Another machine.'
+          : 'Every hub has these tools: MagpieBox installs them with the hub and keeps them up to date with every upgrade (Settings › About this hub › Tools). On an agent, the machine’s own copies are used. On the server’s own machine a local login (socket, peer or root) often needs no password.' }),
+      onServer && v.on === 'hub' ? h(MB.Alert, { tone: 'warning', title: 'Choose the agent on the database server' },
+        ENGINES[v.engine] + ' writes its backup files on its own disk, which this hub cannot read. Unless the database runs on the hub itself, pick the agent on its machine above' + (agents.length ? '.' : ': there is none yet. ') ,
+        agents.length ? null : h('a', { href: '#sources' }, 'Add one (Sources › Add source › Another machine)')) : null,
       sqlite ? h(F, null,
         h(A.Field, { label: 'Database file or folder (absolute path)', placeholder: '/var/lib/myapp', bind: f.bind('address'), hint: 'A folder is searched four levels deep for SQLite files; each becomes a database you can pick.' }),
         h(A.Field, { label: 'Run sqlite3 as OS user (optional)', bind: f.bind('os_user'), hint: 'The files’ owner, when the tools should not run as root.' }))
@@ -572,7 +585,9 @@
       h('div', { className: 'app-grid2' },
         h(A.Field, { label: x && x.has_password ? 'Password (empty: keep)' : 'Password (empty: none)', type: 'password', autoComplete: 'new-password', bind: f.bind('password'), hint: 'Kept in the vault; given to the tools in their environment for each job, never on a command line.',
           help: 'The password of the account above (for InfluxDB the token, for Elasticsearch the user’s password). MagpieBox never shows it again; to change it, type the new one here.' }),
-        ms || mongo || etcd || couch || influx || ch || es || cass ? h('span') : neo ? h(A.Field, { label: 'Server’s OS user (empty: neo4j)', bind: f.bind('os_user'), hint: 'neo4j-admin runs as this user, so the database files keep their owner.' }) : h(A.Field, { label: 'Run the tools as OS user (optional)', placeholder: pg ? 'postgres' : '', bind: f.bind('os_user'), hint: pg ? 'For peer login on the server’s machine, e.g. postgres; then no password is needed.' : redis ? 'Usually not needed.' : 'Root on the server’s machine logs in through the socket without a password.' })),
+        ms || mongo || etcd || couch || influx || ch || es || cass ? h('span') : neo ? h(A.Field, { label: 'Server’s OS user (empty: neo4j)', bind: f.bind('os_user'), hint: 'neo4j-admin runs as this user, so the database files keep their owner.' }) : h(A.Field, { label: 'Run the tools as OS user (optional)', placeholder: v.on === 'hub' ? '' : pg ? 'postgres' : '', bind: f.bind('os_user'),
+          hint: v.on === 'hub' && v.address.trim() ? 'Leave it empty here: over the network the database user and password above log in (this hub has no postgres or mysql account).'
+            : pg ? 'For peer login on the server’s machine, e.g. postgres; then no password is needed.' : redis ? 'Usually not needed.' : 'Root on the server’s machine logs in through the socket without a password.' })),
       x && x.has_password ? h(A.Check, { label: 'Remove the stored password', hint: 'For a login that needs none.', bind: f.check('clear_password') }) : null,
       influx ? h(A.Field, { label: 'Organization (empty: the only one)', bind: f.bind('authdb'), help: 'Put the operator token in the password field: backups read InfluxDB’s metadata, which only the operator token may (the one made at setup, or influx auth create --operator).' }) : null,
       ora ? h('div', { className: 'app-grid2' },
@@ -1116,7 +1131,7 @@
           help: 'PagerDuty: Services › your service › Integrations › Add an integration › Events API V2, then copy the Integration Key. Critical events open high-urgency incidents; the same event on the same thing updates one incident instead of opening many.' }),
         h(A.Field, { label: 'Events address (optional)', placeholder: 'https://events.pagerduty.com/v2/enqueue', bind: form.bind('api_url'), hint: 'Only for PagerDuty’s EU service region (https://events.eu.pagerduty.com/v2/enqueue) or a relay.' })) : null,
       v.kind === 'snmp_trap' ? h(F, null,
-        h(MB.Alert, { tone: 'info', title: 'Sent with net-snmp' }, 'MagpieBox calls snmptrap from the net-snmp tools (Debian and Ubuntu: apt install snmp). Load MAGPIEBOX-MIB (/usr/local/share/magpiebox/snmp on the hub) into your network monitor to see the events by name.'),
+        h(MB.Alert, { tone: 'info', title: 'Sent with net-snmp' }, 'MagpieBox calls snmptrap from the net-snmp tools (installed with the hub). Load MAGPIEBOX-MIB (/usr/local/share/magpiebox/snmp on the hub) into your network monitor to see the events by name.'),
         h('div', { className: 'app-grid2' },
           h(A.Field, { label: 'Receiver', placeholder: 'nms.example.org or nms.example.org:162', bind: form.bind('target'), help: 'Your trap receiver: Zabbix (snmptrapd + zabbix_trap_receiver), LibreNMS, PRTG, Nagios/Icinga (snmptt), or snmptrapd. UDP port 162 unless you give another.' }),
           h(A.Field, { label: 'SNMP version', bind: form.bind('version'), options: [['v2c', 'v2c (community string)'], ['v3', 'v3 (user, authenticated and encrypted)']] })),
@@ -1185,6 +1200,41 @@
       h('p', { className: 'mb-t2' }, bits.join(' · ')),
       x.last_error && (!x.last_ok_at || x.last_error_at > x.last_ok_at) ? h(MB.Alert, { tone: 'warning', title: 'Not reaching the server' }, x.last_error + ' (' + A.ago(x.last_error_at) + ')') : null);
   }
+  /* SNMP polling through this machine's snmpd (installed with the hub, off
+     until turned on here); a root service applies the change. */
+  function SnmpPolling(p) {
+    var load = A.useLoad(['/monitoring/snmp-polling']), act = A.useAction(), admin = A.can('admin');
+    var f = A.useForm({ user: 'magpiebox', auth: '', priv: '', listen: 'local' }), v = f.v;
+    var s = load.data && load.data['/monitoring/snmp-polling'];
+    // The root service applies a change within a second or two.
+    R.useEffect(function () {
+      if (!s || !s.pending) return;
+      var t = setTimeout(load.reload, 1500);
+      return function () { clearTimeout(t); };
+    }, [s]);
+    if (!s) return h('p', { className: 'mb-t3' }, load.error ? String(load.error.message || load.error) : 'Loading…');
+    function send(body, done) { act.run(put('/monitoring/snmp-polling', body).then(function (r) { f.put('auth', ''); f.put('priv', ''); load.reload(); return r; }), done); }
+    var on = s.state === 'on';
+    var tone = s.state === 'error' ? 'danger' : on ? 'good' : 'info';
+    return h(F, null,
+      !s.available ? h(MB.Alert, { tone: 'warning', title: 'SNMP polling cannot be turned on here' }, s.why_not)
+        : h(MB.Alert, { tone: s.pending ? 'info' : tone, title: s.pending ? 'Applying…' : on ? 'SNMP polling is on' : s.state === 'error' ? 'SNMP polling could not be turned on' : 'SNMP polling is off' },
+          s.pending ? 'The change is being applied on the hub.' : (s.message || 'snmpd is installed and waits to be turned on.')),
+      s.available && admin ? h(F, null,
+        h('div', { className: 'app-grid2' },
+          h(A.Field, { label: 'SNMP v3 user', bind: f.bind('user'), hint: 'Letters, digits, - and _.' }),
+          h(A.Field, { label: 'Answer on', bind: f.bind('listen'), options: [['local', 'This hub only (127.0.0.1, for a monitor on this machine)'], ['all', 'Every interface (UDP port 161)']] })),
+        h('div', { className: 'app-grid2' },
+          h(A.Field, { label: 'Authentication password (SHA-256)', type: 'password', autoComplete: 'new-password', bind: f.bind('auth'), hint: '8 to 64 characters: letters, digits and ._~!@#%^*+=:,/-' }),
+          h(A.Field, { label: 'Privacy password (AES)', type: 'password', autoComplete: 'new-password', bind: f.bind('priv'), hint: 'A different one. Type both into your monitor too: MagpieBox does not show them again.' })),
+        h('div', { className: 'app-actions' },
+          h(MB.Button, { variant: 'primary', icon: 'check', disabled: act.state.busy || s.pending || !v.auth || !v.priv, onClick: function () { send({ on: true, user: v.user.trim(), listen: v.listen, auth_password: v.auth, priv_password: v.priv }, on ? 'SNMP settings sent' : 'Turning SNMP polling on'); } }, on ? 'Apply' : 'Turn SNMP polling on'),
+          on ? h(MB.Button, { variant: 'ghost', disabled: act.state.busy || s.pending, onClick: function () { send({ on: false }, 'Turning SNMP polling off'); } }, 'Turn off') : null),
+        h(A.ActionResult, { action: act })) : null,
+      h('p', { className: 'mb-t3' }, 'Only SNMP v3 with authentication and privacy. snmpd then answers only for the system group and the MagpieBox tree (', h('code', null, '.' + p.base), '), with a read-only token of this hub; the distribution’s defaults (community “public”) are not used. Check from your monitor: ',
+        h('code', null, 'snmpwalk -v3 -l authPriv -u ' + (s.user || v.user || 'magpiebox') + ' -a SHA-256 -A … -x AES -X … <hub> .' + p.base)));
+  }
+
   function Monitoring() {
     var load = A.useLoad(['/monitoring']), act = A.useAction();
     var f = A.useForm({});
@@ -1250,8 +1300,11 @@
         h('pre', { className: 'app-tool-out' }, scrape), h(CopyButton, { text: scrape }),
         h('p', { className: 'mb-hint' }, 'A ready Grafana dashboard and alert rules are in /usr/local/share/magpiebox/grafana and …/prometheus.')),
       h(MB.BentoCard, { span: 6, icon: 'server', title: 'SNMP' },
-        h('p', { className: 'mb-t2' }, 'Polling: the machine’s own snmpd (net-snmp) answers for MagpieBox, so SNMP v1, v2c and v3 and its access rules work as for any other server. Install it (apt install snmpd), log a read-only user in for snmpd, and add one line to /etc/snmp/snmpd.conf, then restart snmpd:'),
-        h('pre', { className: 'app-tool-out' }, login + '\n\n# /etc/snmp/snmpd.conf\n' + snmpd), h(CopyButton, { text: snmpd }),
+        h('p', { className: 'mb-t2' }, 'Polling: this machine’s snmpd (net-snmp) answers for MagpieBox. It is installed with the hub and stays off until you turn it on here.'),
+        h(SnmpPolling, { base: m.snmp_base_oid }),
+        h('details', null, h('summary', { className: 'mb-t3' }, 'Set up snmpd by hand instead (other SNMP versions, another machine)'),
+          h('p', { className: 'mb-t3' }, 'Log a read-only user in for snmpd, add this line to its configuration and restart it:'),
+          h('pre', { className: 'app-tool-out' }, login + '\n\n# /etc/snmp/snmpd.conf\n' + snmpd), h(CopyButton, { text: snmpd })),
         h('p', { className: 'mb-t2' }, 'Traps: add an “SNMP trap” channel under Channels and route events to it. The MIB is /usr/local/share/magpiebox/snmp/MAGPIEBOX-MIB.txt. It sits under ' + m.snmp_base_oid + ' (net-snmp’s experimental arc); a site with its own enterprise number can move it.')));
   }
   window.MBPages.notifications = function Notifications(p) {

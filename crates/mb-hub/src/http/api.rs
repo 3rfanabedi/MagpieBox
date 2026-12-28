@@ -828,6 +828,30 @@ pub struct SiteNameReq {
 }
 
 /// `PUT /api/v1/settings/site`: rename this site (admin; audited).
+/// The programs the hub runs and whether each is installed.
+pub async fn system_tools(
+    State(state): State<Arc<AppState>>,
+    ApiAuth(p): ApiAuth,
+) -> HubResult<Json<crate::tools::Status>> {
+    Ok(Json(crate::tools::status(&state, &p.caller)?))
+}
+
+/// SNMP polling through the machine's snmpd (Settings > Monitoring).
+pub async fn snmp_polling(
+    State(state): State<Arc<AppState>>,
+    ApiAuth(p): ApiAuth,
+) -> HubResult<Json<crate::snmp_agent::Status>> {
+    Ok(Json(crate::snmp_agent::status(&state, &p.caller)?))
+}
+
+pub async fn set_snmp_polling(
+    State(state): State<Arc<AppState>>,
+    ApiAuth(p): ApiAuth,
+    Json(r): Json<crate::snmp_agent::Request>,
+) -> HubResult<Json<crate::snmp_agent::Status>> {
+    Ok(Json(crate::snmp_agent::set(&state, &p.caller, r).await?))
+}
+
 pub async fn set_site_name(
     State(state): State<Arc<AppState>>,
     ApiAuth(p): ApiAuth,

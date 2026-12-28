@@ -189,7 +189,11 @@ pub async fn inventory_with(
     conn: DbConn,
 ) -> HubResult<DbInventory> {
     match agent {
-        None => Ok(mb_db::inventory(&conn).await),
+        None => {
+            let mut inv = mb_db::inventory(&conn).await;
+            inv.problems = inv.problems.into_iter().map(crate::tools::hint).collect();
+            Ok(inv)
+        }
         Some(a) => match agents::ask(
             state,
             a,

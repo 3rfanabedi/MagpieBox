@@ -34,6 +34,7 @@ impl TestHub {
         let mut cfg = Config::default();
         // Tests never call GitHub for releases (ADR-013 B).
         cfg.updates.check = false;
+        cfg.tools.check = false;
         cfg.storage.data_dir = data_dir.to_path_buf();
         cfg.agents.listen = "127.0.0.1:0".parse().unwrap();
         cfg.server.tls = tls;
@@ -1600,4 +1601,77 @@ async fn a_failed_or_missed_run_can_be_dismissed() {
     );
     assert!(actions.contains(&"job.undismissed"), "{actions:?}");
     hub.stop().await;
+}
+
+// Not in monitoring.rs: a second hub in that process disturbs its exporter
+// test (the exporters are process-wide).
+#[tokio::test]
+async fn the_hub_lists_its_tools_and_snmp_polling_waits_for_the_installer() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = TestHub::start(dir.path(), TlsMode::Off).await;
+    let r = browser()
+        .post(hub.url("/setup"))
+        .form(&[
+            ("token", hub.setup_token().as_str()),
+            ("username", "admin"),
+            ("password", PASSWORD),
+            ("password2", PASSWORD),
+            ("passphrase", PASSPHRASE),
+            ("passphrase2", PASSPHRASE),
+            ("mode", "auto_unlock"),
+        ])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::SEE_OTHER);
+    let token = hub.token("admin", PASSWORD).await;
+    let get = |p: &str| {
+        api()
+            .get(hub.url(&format!("/api/v1{p}")))
+            .bearer_auth(&token)
+            .send()
+    };
+
+    // Every program of packaging/hub-tools.txt the hub runs, with where it
+    // comes from; none counted missing on this test hub ([tools] check off).
+    let t: Value = get("/system/tools").await.unwrap().json().await.unwrap();
+    let tools = t["tools"].as_array().unwrap();
+    let pg = tools.iter().find(|x| x["program"] == "pg_dump").unwrap();
+    assert!(
+        pg["source"]
+            .as_str()
+            .unwrap()
+            .contains("apt.postgresql.org"),
+        "{pg}"
+    );
+    assert!(tools.iter().any(|x| x["program"] == "mongodump"));
+    assert!(
+        !tools.iter().any(|x| x["program"] == "sqlcmd"),
+        "runs on the server"
+    );
+    assert_eq!(t["missing"], 0);
+    assert!(t["on_source_machines"].as_u64().unwrap() > 10);
+    assert!(t["repair"].as_str().unwrap().contains("--tools-only"));
+
+    // SNMP polling needs the installed hub (snmpd, its root service and
+    // /var/lib/magpiebox): this one says why not, and refuses to turn it on.
+    let s: Value = get("/monitoring/snmp-polling")
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(s["available"], false, "{s}");
+    assert!(!s["why_not"].as_str().unwrap().is_empty());
+    assert_eq!(s["state"], "off");
+    let r = api()
+        .put(hub.url("/api/v1/monitoring/snmp-polling"))
+        .bearer_auth(&token)
+        .json(&json!({ "on": true, "listen": "local", "user": "monitor",
+                       "auth_password": "Authpass-1", "priv_password": "Privpass-2" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    assert!(!dir.path().join("snmp/request").exists());
 }

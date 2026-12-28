@@ -28,9 +28,25 @@ pub struct Config {
     pub agents: AgentsConfig,
     pub peers: PeersConfig,
     pub updates: UpdatesConfig,
+    pub tools: ToolsConfig,
     /// The file's text, as loaded (kept in the hub's own backup).
     #[serde(skip)]
     pub source_text: Option<String>,
+}
+
+/// The programs the hub runs (packaging/hub-tools.txt), installed by
+/// install.sh. `check = false` stops reporting missing ones (for a
+/// development hub that has only some of them).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ToolsConfig {
+    pub check: bool,
+}
+
+impl Default for ToolsConfig {
+    fn default() -> Self {
+        ToolsConfig { check: true }
+    }
 }
 
 /// Checking for new releases (ADR-013 B). Releases are looked up on

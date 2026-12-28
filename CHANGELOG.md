@@ -8,6 +8,42 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases before
 
 ## Unreleased
 
+- A hub is complete after the installer: every program a feature uses is
+  installed with it, on every new install and on every upgrade, so
+  nothing needs installing by hand. Until now the database clients needed
+  `--db-clients`, and SNMP needed manual `apt install` steps. The list is
+  `packaging/hub-tools.txt` (on a hub
+  `/usr/local/share/magpiebox/hub-tools.txt`):
+  - disk, NFS/SMB, FUSE and SSH tools, and rclone, as before;
+  - the database clients that back up a server over the network:
+    PostgreSQL from PostgreSQL's own repository (apt.postgresql.org,
+    pinned to its client packages; the newest pg_dump also backs up every
+    older server), MariaDB/MySQL, SQLite, Redis/Valkey, etcd and Firebird
+    from the distribution, and the MongoDB Database Tools, mongosh and the
+    InfluxDB 2 CLI from their vendors (pinned versions, checksums
+    checked, in `/usr/local/lib/magpiebox/tools`, about 260 MB);
+  - net-snmp: `snmptrap`, and `snmpd`, which stays off until you turn it
+    on.
+- **Settings › About this hub › Tools on this hub** lists every program
+  and where it is. *Needs attention* says when one is missing, and a test
+  run on the hub says how to put it back:
+  `sudo bash /usr/local/share/magpiebox/install.sh --tools-only` (a new
+  option; it also retries a download that failed).
+- SNMP polling can be turned on in Settings › Monitoring: an SNMP v3 user
+  (SHA-256, AES), on this machine only or on every interface. snmpd then
+  runs with MagpieBox's own configuration only (no community "public"),
+  through a read-only token. A root service applies the change, because
+  the hub itself stays sandboxed. Audited.
+- The database dialog starts on *This hub* for engines whose client the
+  hub has. SQL Server, Oracle, ClickHouse, Elasticsearch, Neo4j and
+  Cassandra write their backups on the server's own disk: for these it
+  picks the agent on the database server, and warns when *This hub* is
+  chosen.
+- `--minimal` and `--db-clients` are no longer needed and are ignored.
+  A new test fails when the code runs a program that the list does not
+  name, and CI installs the whole list on Debian 13 and Ubuntu 24.04
+  (amd64 and arm64) every week.
+
 ## [1.2.3] - 2026-12-25
 
 The first release published on GitHub by the release workflow. Updates

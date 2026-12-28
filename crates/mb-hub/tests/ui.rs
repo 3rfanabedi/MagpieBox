@@ -170,6 +170,7 @@ async fn start_with(name: &str, restic: Option<PathBuf>) -> Hub {
     let mut cfg = Config::default();
     // Tests never call GitHub for releases (ADR-013 B).
     cfg.updates.check = false;
+    cfg.tools.check = false;
     cfg.storage.data_dir = root.join("data");
     cfg.agents.listen = "127.0.0.1:0".parse().unwrap();
     cfg.connections.run_dir = root.join("run");
@@ -1105,9 +1106,19 @@ async fn remote_monitoring_settings_save_from_the_page() {
             json!([
                 { "go": "notifications/monitoring" },
                 { "wait_for": "OpenTelemetry (OTLP)" },
+                { "wait_for": "SNMP polling" },
+                // The by-hand snmpd setup is folded away under the button.
+                { "js": "document.querySelectorAll('details').forEach(function (d) { d.open = true; }); 'ok'" },
                 { "expect": "pass_persist ." },
                 { "check": true },
-                { "shot": format!("monitoring-{name}"), "full": true }
+                { "shot": format!("monitoring-{name}"), "full": true },
+                // Every program the hub uses, under About this hub.
+                { "go": "settings/about" },
+                { "wait_for": "Tools on this hub" },
+                { "expect": "programs MagpieBox uses on this hub are installed" },
+                { "click": "Show all" },
+                { "expect": "apt.postgresql.org" },
+                { "check": true }
             ]),
             w,
             async |_| {},

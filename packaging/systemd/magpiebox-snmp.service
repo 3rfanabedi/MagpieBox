@@ -1,0 +1,7 @@
+[Unit]
+Description=MagpieBox: apply SNMP polling settings
+Documentation=https://github.com/3rfanabedi/MagpieBox/blob/main/docs/monitoring.md
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/share/magpiebox/snmp/magpiebox-snmp.sh

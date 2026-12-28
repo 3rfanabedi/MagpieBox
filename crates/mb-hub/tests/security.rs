@@ -106,6 +106,7 @@ async fn every_route_needs_a_sign_in_or_is_public_on_purpose() {
     let mut cfg = Config::default();
     // Tests never call GitHub for releases (ADR-013 B).
     cfg.updates.check = false;
+    cfg.tools.check = false;
     cfg.storage.data_dir = dir.path().join("data");
     cfg.agents.enabled = false;
     cfg.connections.run_dir = dir.path().join("run");

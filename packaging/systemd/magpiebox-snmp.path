@@ -1,0 +1,12 @@
+# Applies SNMP polling settings the hub asks for (Settings > Monitoring):
+# the hub writes the request, magpiebox-snmp.service (as root) applies it.
+[Unit]
+Description=MagpieBox: SNMP polling settings asked for by the hub
+
+[Path]
+PathExists=/var/lib/magpiebox/snmp/request
+MakeDirectory=yes
+DirectoryMode=0700
+
+[Install]
+WantedBy=multi-user.target
