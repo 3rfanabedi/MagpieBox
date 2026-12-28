@@ -8,6 +8,14 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases before
 
 ## Unreleased
 
+## [1.2.4] - 2026-12-28
+
+Every hub is complete after installing or upgrading: the programs all its
+features use come with it. Upgrading installs them (about 300 MB with
+the database clients; the upgrade needs internet access for the
+distribution's packages and the pinned downloads). Agents and linked hubs
+need no upgrade.
+
 - A hub is complete after the installer: every program a feature uses is
   installed with it, on every new install and on every upgrade, so
   nothing needs installing by hand. Until now the database clients needed
