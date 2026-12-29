@@ -1433,6 +1433,90 @@ async fn a_new_disk_is_checked_before_it_can_be_formatted() {
     let _ = hub.stop.send(());
 }
 
+/// A disk with the user's own files: keep them and choose a folder for
+/// the backups (or erase it all), from the disk page.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_is_chosen_on_the_users_own_disk() {
+    if !chromium_present() {
+        eprintln!("Chromium not found; skipping");
+        return;
+    }
+    let hub = start().await;
+    hub.post("/api/v1/allow-rules", json!({ "kind": "any_usb" }))
+        .await;
+    hub.fake.plug(
+        mb_disk::fake::user_usb_disk("sdc", "UI-MINE", SIZE, "exfat", "1A2B-3C4D"),
+        healthy_smart("UI-MINE"),
+    );
+    let d = hub
+        .wait_device(|d| d["device"]["name"] == "sdc" && d["status"] == "foreign")
+        .await;
+    let id = d["disk_id"].as_str().unwrap().to_string();
+    let content = hub.fake.content_dir("sdc").unwrap();
+    for f in ["Photos", "Archive/2025"] {
+        std::fs::create_dir_all(content.join(f)).unwrap();
+    }
+    for width in [1280, 390] {
+        hub.browse(
+            json!([
+                { "go": format!("disk/{id}") },
+                { "wait_for": "This disk has files on it" },
+                { "expect": "Keep my files, use a folder" },
+                { "absent": "Approve and format" },
+                { "check": true },
+                { "click": "Choose a folder" },
+                { "wait_for": "Folder for the backups" },
+                { "wait_for": "Photos" },
+                { "expect": "exFAT" },
+                { "check": true },
+                { "click": "Archive" },
+                { "wait_for": "2025" },
+                { "set": ["New folder inside this one (optional)", "MagpieBox"] },
+                { "click": "Use a new folder" },
+                { "wait_for": "MagpieBox makes it when you click Use this folder" },
+                { "expect": "Archive/MagpieBox" },
+                { "shot": format!("user-disk-folder-{width}") },
+                { "check": true },
+                { "click": "Cancel" },
+                { "absent": "Folder for the backups" },
+            ]),
+            width,
+            async |_| {},
+        )
+        .await;
+    }
+    hub.browse(
+        json!([
+            { "go": format!("disk/{id}") },
+            { "wait_for": "This disk has files on it" },
+            { "click": "Choose a folder" },
+            { "wait_for": "Photos" },
+            { "click": "Archive" },
+            { "wait_for": "2025" },
+            { "set": ["New folder inside this one (optional)", "MagpieBox"] },
+            { "click": "Use a new folder" },
+            { "wait_for": "MagpieBox makes it when you click Use this folder" },
+            { "click": "Use this folder" },
+            { "absent": "Folder for the backups" },
+            { "wait_for": "Your own disk: MagpieBox uses one folder on it" },
+            { "expect": "safe to unplug" },
+            { "absent": "This disk has files on it" },
+            { "check": true },
+            { "go": format!("disk/{id}/tools") },
+            { "wait_for": "not on your own disk" },
+            { "absent": "Erase test…" },
+            { "check": true },
+        ]),
+        1280,
+        async |_| {},
+    )
+    .await;
+    assert!(content.join("Archive/MagpieBox/mb-disk.json").exists());
+    assert!(content.join("Photos").is_dir(), "the user's folders stay");
+    assert!(hub.fake.log().iter().all(|l| !l.starts_with("format")));
+    let _ = hub.stop.send(());
+}
+
 /// Disk inventory › Offline: a disk that was unplugged before it was
 /// formatted is listed with what can be done, and removed for good.
 #[tokio::test(flavor = "multi_thread")]

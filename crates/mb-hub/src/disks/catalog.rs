@@ -62,11 +62,20 @@ pub struct Disk {
     pub smart_accepted: Option<mb_disk::smart::Accepted>,
     /// Taken out of the inventory (see [`crate::disks::remove`]).
     pub removed_at: Option<String>,
+    /// A user's own disk: the folder MagpieBox uses on the partition with
+    /// `fs_uuid` (it never formats, checks or repairs such a disk). None:
+    /// MagpieBox formatted the whole disk.
+    pub folder: Option<String>,
 }
 
 impl Disk {
     pub fn is_online(&self) -> bool {
         self.class == "online"
+    }
+
+    /// A folder on a user's own disk (not a disk MagpieBox formatted).
+    pub fn is_folder_disk(&self) -> bool {
+        !self.is_online() && self.folder.is_some()
     }
 
     /// Backups may be stored here (every USB disk; online as set).
@@ -92,7 +101,7 @@ const COLS: &str = "id, seq_number, name, serial, wwn, model, size_bytes, filesy
                     smart_device_type, unreliable_serial, foreign_reason, first_seen_at, registered_at, \
                     last_seen_at, last_plugged_at, free_bytes_last, total_bytes_last, notes, retired_at, \
                     class, kind, location, enabled, settings, offsite, use_from, use_store, smart_accepted, \
-                    removed_at";
+                    removed_at, folder";
 
 fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Disk> {
     let state: String = r.get(10)?;
@@ -140,6 +149,7 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Disk> {
             .get::<_, Option<String>>(35)?
             .and_then(|j| serde_json::from_str(&j).ok()),
         removed_at: r.get(36)?,
+        folder: r.get(37)?,
     })
 }
 
@@ -337,6 +347,27 @@ pub fn set_registration(c: &Connection, id: &str, r: &Registration<'_>) -> rusql
         "UPDATE destinations SET seq_number = ?2, name = ?3, filesystem = ?4, fs_uuid = ?5, fs_label = ?3,
                           foreign_reason = NULL WHERE id = ?1",
         params![id, r.seq, r.name, r.filesystem, r.fs_uuid],
+    )?;
+    Ok(())
+}
+
+/// Register a user's disk for one folder on it: its filesystem stays as it
+/// is (type, UUID and label are the user's).
+#[allow(clippy::too_many_arguments)]
+pub fn set_folder_registration(
+    c: &Connection,
+    id: &str,
+    seq: i64,
+    name: &str,
+    filesystem: &str,
+    fs_uuid: &str,
+    fs_label: Option<&str>,
+    folder: &str,
+) -> rusqlite::Result<()> {
+    c.execute(
+        "UPDATE destinations SET seq_number = ?2, name = ?3, filesystem = ?4, fs_uuid = ?5, folder = ?6,
+                          fs_label = ?7, foreign_reason = NULL WHERE id = ?1",
+        params![id, seq, name, filesystem, fs_uuid, folder, fs_label],
     )?;
     Ok(())
 }

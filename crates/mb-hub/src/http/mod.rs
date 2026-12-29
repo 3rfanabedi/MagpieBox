@@ -154,6 +154,9 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/disks", get(disks::api_list))
         .route("/disks/{id}", get(disks::api_get).delete(disks::api_remove))
         .route("/disks/{id}/approve-format", post(disks::api_approve))
+        .route("/disks/{id}/partitions", get(disks::api_partitions))
+        .route("/disks/{id}/folders", post(disks::api_folders))
+        .route("/disks/{id}/use-folder", post(disks::api_use_folder))
         .route("/disks/{id}/eject", post(disks::api_eject))
         .route("/disks/{id}/consolidate", post(assurance::api_consolidate))
         .route(

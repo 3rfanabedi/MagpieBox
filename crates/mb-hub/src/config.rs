@@ -221,6 +221,9 @@ pub struct DisksConfig {
     /// hub formats, mounts and reads SMART through `mb-diskd`; otherwise it
     /// does so itself and needs the mount rights.
     pub helper_socket: PathBuf,
+    /// A user's own disk with a MagpieBox folder is unmounted this many
+    /// seconds after its last use, so it is safe to unplug between jobs.
+    pub user_disk_idle_secs: u64,
 }
 
 impl Default for DisksConfig {
@@ -229,6 +232,7 @@ impl Default for DisksConfig {
             enabled: true,
             mount_root: PathBuf::from("/run/magpiebox/mnt"),
             helper_socket: PathBuf::from(mb_disk::helper::DEFAULT_SOCKET),
+            user_disk_idle_secs: 90,
         }
     }
 }

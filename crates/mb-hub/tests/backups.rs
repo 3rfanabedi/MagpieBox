@@ -54,6 +54,10 @@ struct Hub {
 }
 
 async fn start(restic: PathBuf) -> Hub {
+    start_with(restic, |_| {}).await
+}
+
+async fn start_with(restic: PathBuf, tune: impl FnOnce(&mut Config)) -> Hub {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let _ = tracing_subscriber::fmt()
         .with_test_writer()
@@ -71,6 +75,7 @@ async fn start(restic: PathBuf) -> Hub {
     cfg.server.tls = TlsMode::Off;
     cfg.disks.mount_root = root.join("mnt");
     cfg.backup.restic = restic;
+    tune(&mut cfg);
     let fake = FakeDisks::with_data_root(root.join("disks"));
     let hub = app::build_with_backend(
         cfg,
@@ -2320,4 +2325,229 @@ async fn the_hub_is_rebuilt_from_its_own_backup() {
         "a new auto-unlock key"
     );
     drop(keep);
+}
+
+/// A user's own NTFS disk keeps its files: MagpieBox uses one folder on it,
+/// mounts it only while a job runs, and never formats or repairs it.
+#[tokio::test]
+async fn a_folder_on_the_users_own_disk() {
+    let Some(restic) = restic_binary() else {
+        eprintln!("restic not found; skipping");
+        return;
+    };
+    let hub = start_with(restic, |cfg| cfg.disks.user_disk_idle_secs = 1).await;
+    hub.post("/api/v1/allow-rules", json!({ "kind": "any_usb" }))
+        .await;
+
+    // The user's disk, with their photos on it.
+    let dev = mb_disk::fake::user_usb_disk("sdc", "WD-MINE01", SIZE, "ntfs", "0A1B2C3D4E5F6071");
+    hub.fake.plug(dev, healthy_smart("WD-MINE01"));
+    let d = hub
+        .wait_device(|d| d["device"]["name"] == "sdc" && d["status"] == "foreign")
+        .await;
+    let disk = d["disk_id"].as_str().unwrap().to_string();
+    let content = hub.fake.content_dir("sdc").unwrap();
+    std::fs::create_dir_all(content.join("Photos/2026")).unwrap();
+    std::fs::write(content.join("Photos/2026/cat.jpg"), b"meow").unwrap();
+    std::fs::create_dir_all(content.join("Backups")).unwrap();
+    std::fs::create_dir_all(content.join("$RECYCLE.BIN")).unwrap();
+
+    // Choose a partition and a folder: listed read-only, then unmounted.
+    let parts = hub.get(&format!("/api/v1/disks/{disk}/partitions")).await;
+    assert_eq!(parts[0]["title"], "NTFS (Windows)", "{parts}");
+    assert!(parts[0]["unusable"].is_null(), "{parts}");
+    let uuid = parts[0]["fs_uuid"].as_str().unwrap();
+    let (s, l) = hub
+        .post(
+            &format!("/api/v1/disks/{disk}/folders"),
+            json!({ "fs_uuid": uuid }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{l}");
+    assert_eq!(l["folders"], json!(["Backups", "Photos"]), "{l}");
+    let (s, l) = hub
+        .post(
+            &format!("/api/v1/disks/{disk}/folders"),
+            json!({ "fs_uuid": uuid, "path": "Photos" }),
+        )
+        .await;
+    assert_eq!(
+        (s, &l["folders"]),
+        (StatusCode::OK, &json!(["2026"])),
+        "{l}"
+    );
+    let (s, l) = hub
+        .post(
+            &format!("/api/v1/disks/{disk}/folders"),
+            json!({ "fs_uuid": uuid, "path": "Backups/New" }),
+        )
+        .await;
+    assert_eq!((s, &l["exists"]), (StatusCode::OK, &json!(false)), "{l}");
+    let (s, b) = hub
+        .post(
+            &format!("/api/v1/disks/{disk}/folders"),
+            json!({ "fs_uuid": uuid, "path": "../etc" }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{b}");
+    assert!(!hub.fake.is_mounted("sdc"));
+    for bad in ["", "/", "a/../b", "C:\\Backups"] {
+        let (s, b) = hub
+            .post(
+                &format!("/api/v1/disks/{disk}/use-folder"),
+                json!({ "fs_uuid": uuid, "folder": bad }),
+            )
+            .await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{bad:?}: {b}");
+    }
+    let (s, b) = hub
+        .post(
+            &format!("/api/v1/disks/{disk}/use-folder"),
+            json!({ "fs_uuid": uuid, "folder": "Backups/MagpieBox" }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{b}");
+    let a = hub
+        .wait_device(|d| d["device"]["name"] == "sdc" && d["status"] == "ready")
+        .await;
+    assert_eq!(a["mounted"], false, "{a}");
+    assert_eq!(a["folder"]["path"], "Backups/MagpieBox", "{a}");
+    let row = hub.get(&format!("/api/v1/disks/{disk}")).await;
+    assert_eq!(row["disk"]["folder"], "Backups/MagpieBox", "{row}");
+    assert_eq!(row["disk"]["filesystem"], "ntfs", "{row}");
+    assert_eq!(
+        row["disk"]["fs_label"], "MyFiles",
+        "the user's label stays: {row}"
+    );
+    assert!(content.join("Backups/MagpieBox/mb-disk.json").exists());
+    assert!(
+        !content.join("mb-disk.json").exists(),
+        "nothing outside the folder"
+    );
+    assert!(
+        hub.fake.log().iter().all(|l| !l.starts_with("format")),
+        "never formatted: {:?}",
+        hub.fake.log()
+    );
+    let audit = hub.get("/api/v1/audit?limit=50").await;
+    assert!(
+        audit
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["action"] == "disk.folder_registered")
+    );
+
+    // Never erased, never repaired.
+    for tool in [
+        json!({ "tool": "erase_test", "confirm": "erase x" }),
+        json!({ "tool": "filesystem_check", "repair": true, "confirm": "repair" }),
+    ] {
+        let (s, b) = hub
+            .post(&format!("/api/v1/disks/{disk}/checks"), tool)
+            .await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{b}");
+        assert!(
+            b["message"]
+                .as_str()
+                .unwrap()
+                .contains("never erases or repairs"),
+            "{b}"
+        );
+    }
+
+    // A backup: mounted for the job, then unmounted when idle.
+    let src = hub.root.join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("note.txt"), b"hello").unwrap();
+    let (_, pol) = hub
+        .post("/api/v1/policies", json!({ "name": "p", "keep_last": 3 }))
+        .await;
+    let (s, source) = hub
+        .post(
+            "/api/v1/backup-jobs",
+            json!({ "name": "notes", "paths": [src], "policy_id": pol["id"] }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{source}");
+    let sid = source["id"].as_str().unwrap();
+    let (s, job) = hub
+        .post(
+            &format!("/api/v1/backup-jobs/{sid}/backup"),
+            json!({ "destination_id": disk }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{job}");
+    let j = hub.wait_job(job["id"].as_str().unwrap()).await;
+    assert_eq!(j["job"]["state"], "succeeded", "{j}");
+    assert!(
+        content
+            .join(format!("Backups/MagpieBox/magpiebox/repos/{sid}/config"))
+            .exists()
+    );
+    let cat: Value = serde_json::from_slice(
+        &std::fs::read(content.join("Backups/MagpieBox/mb-catalog.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(cat["repositories"][0]["source_id"], sid, "{cat}");
+    assert_eq!(
+        std::fs::read(content.join("Photos/2026/cat.jpg")).unwrap(),
+        b"meow"
+    );
+    let mut unmounted = false;
+    for _ in 0..200 {
+        if !hub.fake.is_mounted("sdc") {
+            unmounted = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(unmounted, "unmounted after the job: {:?}", hub.fake.log());
+
+    // Unplugged between jobs: no "removed without eject" warning.
+    let detached = hub.fake.unplug("sdc").unwrap();
+    hub.wait_gone("sdc").await;
+    let ev = hub.get("/api/v1/events?limit=50").await;
+    assert!(
+        !ev.as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["title"].as_str().unwrap_or("").contains("without eject")),
+        "{ev}"
+    );
+    assert_eq!(
+        hub.get(&format!("/api/v1/disks/{disk}")).await["disk"]["state"],
+        "on_shelf"
+    );
+
+    // Plugged in again: recognised by the identity in its folder, not mounted.
+    hub.fake.replug(detached);
+    let a = hub
+        .wait_device(|d| d["device"]["name"] == "sdc" && d["status"] == "ready")
+        .await;
+    assert_eq!(a["disk_id"], disk.as_str());
+    // The plug-in maintenance job mounts it and lets go again.
+    let m = hub.wait_job_of("maintenance", &disk, 0).await;
+    assert_eq!(m["job"]["state"], "succeeded", "{m}");
+    let snaps = hub.get(&format!("/api/v1/snapshots?source_id={sid}")).await;
+    assert_eq!(snaps.as_array().unwrap().len(), 1, "{snaps}");
+
+    // The folder removed by the user: quarantined, nothing written.
+    let mut detached = hub.fake.unplug("sdc").unwrap();
+    hub.wait_gone("sdc").await;
+    std::fs::remove_file(content.join("Backups/MagpieBox/mb-disk.json")).unwrap();
+    detached.set_smart(|_| {});
+    hub.fake.replug(detached);
+    let a = hub
+        .wait_device(|d| d["device"]["name"] == "sdc" && d["status"] == "quarantined")
+        .await;
+    assert!(
+        a["reason"].as_str().unwrap().contains("Backups/MagpieBox"),
+        "{a}"
+    );
+    assert_eq!(
+        std::fs::read(content.join("Photos/2026/cat.jpg")).unwrap(),
+        b"meow"
+    );
+    hub.stop().await;
 }

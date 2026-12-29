@@ -53,6 +53,23 @@ something:
   size, site, date registered, location and note): scan it with any phone
   camera, no app needed. It holds nothing secret and nothing about what is
   backed up. Edit the location or note, then print again to update it.
+- **Your own disk, with your files on it**: a USB disk you already use
+  (formatted as ext4, XFS, Btrfs, NTFS or exFAT) does not have to be
+  erased. On its page, choose *Keep my files, use a folder* and pick or
+  name a folder (for example `Backups/MagpieBox`); the partitions and
+  folders are read with the disk mounted read-only for a moment. Backups
+  go into that folder only: the disk keeps its filesystem, its name and
+  your other files, and MagpieBox never formats, erases or repairs it
+  (check it with your computer's own tools: chkdsk, fsck, First Aid). It
+  is mounted only while a job uses it and unmounted about 90 seconds
+  after (`disks.user_disk_idle_secs`), so it is safe to unplug between
+  jobs; the disk page says whether it is mounted right now. Your other
+  files take space too: free space is what the filesystem has left. A
+  Windows disk that was not closed cleanly (Fast Startup, hibernation,
+  unplugged without *Safely remove*) is not mounted: run `chkdsk /f` on
+  it in Windows, or shut Windows down fully, and plug it in again.
+  *Use the whole disk* is the other choice: checked, then formatted for
+  MagpieBox only, everything on it erased.
 - **Not showing up?** MagpieBox notices plugged-in disks by itself, and
   looks at a disk again when what the system reports about it changes (a
   disk that spun up late, for example); one it could not read is tried

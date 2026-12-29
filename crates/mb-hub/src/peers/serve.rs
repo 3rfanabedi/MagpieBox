@@ -261,11 +261,10 @@ async fn close(state: &Arc<AppState>, dest: &str, mut s: Served) {
 
 /// A USB disk is still plugged in and mounted here.
 async fn plugged_in(state: &AppState, dest: &str) -> bool {
-    state
-        .disks
-        .find_by_disk(dest)
-        .await
-        .is_some_and(|a| a.mount_dir.is_some())
+    state.disks.find_by_disk(dest).await.is_some_and(|a| {
+        a.mount_dir.is_some()
+            || (a.folder.is_some() && matches!(a.status, crate::disks::AttachStatus::Ready { .. }))
+    })
 }
 
 /// A linked hub that sent a request this recently is still backing up.

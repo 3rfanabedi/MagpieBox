@@ -5,7 +5,10 @@
 //! * nothing is touched unless an admin allow-rule makes it eligible, and
 //!   system/virtual/in-use devices never are;
 //! * only partitions named `magpiebox` are ever mounted, read-only, to
-//!   read the identity file; foreign data is never mounted;
+//!   read the identity file; foreign data is mounted only when an admin
+//!   lists its folders or gives MagpieBox one of them, and then only the
+//!   partition of a registered folder disk, to read the identity in that
+//!   folder ([`folder`]);
 //! * formatting requires an admin, an unlocked vault (to sign the identity),
 //!   the disk to still be the same device (re-scanned just before), typed
 //!   serial and size, and for foreign disks a typed `ERASE`;
@@ -14,6 +17,7 @@
 
 pub mod catalog;
 pub mod checks;
+pub mod folder;
 pub mod identity_file;
 pub mod label;
 
@@ -124,8 +128,15 @@ pub struct Attached {
     pub device: BlockDevice,
     #[serde(flatten)]
     pub status: AttachStatus,
-    #[serde(skip)]
+    /// Serialised as `mounted`: whether it is mounted right now.
+    #[serde(rename = "mounted", serialize_with = "is_some")]
     pub mount_dir: Option<PathBuf>,
+    /// A user's own disk: the folder MagpieBox uses on it. Mounted only
+    /// while used ([`folder`]).
+    pub folder: Option<folder::FolderMount>,
+    /// Last used (a user's disk is unmounted a while after).
+    #[serde(skip)]
+    pub used: std::time::Instant,
     pub health: Option<String>,
     pub smart: Option<smart::SmartReport>,
     pub since: String,
@@ -134,6 +145,10 @@ pub struct Attached {
     pub probe: String,
     #[serde(skip)]
     pub checked: std::time::Instant,
+}
+
+fn is_some<S: serde::Serializer>(v: &Option<PathBuf>, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_bool(v.is_some())
 }
 
 #[derive(Debug)]
@@ -146,6 +161,10 @@ pub struct DiskManager {
     pub kick: Notify,
     /// Disk tools running now, by disk id.
     pub(crate) checks: Mutex<std::collections::HashMap<String, checks::Running>>,
+    /// Serialises mounting and unmounting users' disks.
+    pub(crate) folder_lock: Mutex<()>,
+    /// A user's disk was mounted: the idle unmounter wakes.
+    pub(crate) folder_kick: Notify,
 }
 
 impl DiskManager {
@@ -165,6 +184,8 @@ impl DiskManager {
             op: Mutex::new(()),
             kick: Notify::new(),
             checks: Mutex::default(),
+            folder_lock: Mutex::new(()),
+            folder_kick: Notify::new(),
         }
     }
 
@@ -232,6 +253,7 @@ fn signing_key(state: &AppState) -> HubResult<SigningKey> {
 
 /// Clean up mounts left by a previous run, then watch for devices forever.
 pub async fn run(state: Arc<AppState>) {
+    tokio::spawn(folder::idle_loop(state.clone()));
     let mut changes = state.disks.backend.watch();
     let mut first = true;
     loop {
@@ -359,6 +381,8 @@ fn new_attached(dev: BlockDevice, status: AttachStatus) -> Attached {
         device: dev,
         status,
         mount_dir: None,
+        folder: None,
+        used: std::time::Instant::now(),
         health: None,
         smart: None,
         since: util::now_str(),
@@ -479,11 +503,23 @@ async fn identify(state: &Arc<AppState>, dev: &BlockDevice) -> HubResult<Attache
         })
         .collect();
 
-    // Only our own partition is ever mounted, read-only, to read the identity.
+    // Only our own partition is ever mounted, read-only, to read the
+    // identity; on a user's disk, only the partition with the folder a
+    // registered disk uses (its identity is in that folder).
     let mut probe_dir = None;
+    let mut probe_space = None;
     let mut identity = IdentityFile::Absent;
     let mut decoded_id = None;
-    if let Some(p) = dev.magpiebox_partition() {
+    let user_part = match dev.magpiebox_partition() {
+        Some(_) => None,
+        None => folder::known_partition(dev, &disks)
+            .map(|(p, d)| (p.clone(), d.folder.clone().unwrap_or_default())),
+    };
+    let probe_part = dev
+        .magpiebox_partition()
+        .map(|p| (p.clone(), None))
+        .or_else(|| user_part.clone().map(|(p, f)| (p, Some(f))));
+    if let Some((p, sub)) = &probe_part {
         let fs = p
             .fs_type
             .as_deref()
@@ -496,7 +532,14 @@ async fn identify(state: &Arc<AppState>, dev: &BlockDevice) -> HubResult<Attache
         match backend.mount(&p.devnode, &dir, fs, true).await {
             Ok(()) => {
                 probe_dir = Some(dir.clone());
-                let bytes = backend.read_file(&dir, mb_disk::IDENTITY_FILE).await?;
+                let at = match sub {
+                    Some(f) => dir.join(f),
+                    None => dir.clone(),
+                };
+                if sub.is_some() {
+                    probe_space = backend.space(&at).await.ok();
+                }
+                let bytes = backend.read_file(&at, mb_disk::IDENTITY_FILE).await?;
                 let st = state.clone();
                 let keys = tokio::task::spawn_blocking(move || trusted_keys(&st))
                     .await
@@ -520,6 +563,15 @@ async fn identify(state: &Arc<AppState>, dev: &BlockDevice) -> HubResult<Attache
                     },
                 };
             }
+            Err(e) if sub.is_some() => {
+                // A user's disk Windows left unclean, say: not a forgery.
+                let reason = folder::friendly(fs, &e);
+                tracing::warn!(device = %dev.devnode, error = %e, "could not mount a user's disk");
+                return Ok(new_attached(
+                    dev.clone(),
+                    AttachStatus::Error { message: reason },
+                ));
+            }
             Err(e) => {
                 tracing::warn!(device = %dev.devnode, error = %e, "could not mount MagpieBox partition");
                 identity = IdentityFile::Invalid;
@@ -532,11 +584,18 @@ async fn identify(state: &Arc<AppState>, dev: &BlockDevice) -> HubResult<Attache
     };
     let observed = Observed {
         hardware: dev.hardware(),
-        fs_uuid: dev.magpiebox_partition().and_then(|p| p.fs_uuid.clone()),
+        fs_uuid: probe_part.as_ref().and_then(|(p, _)| p.fs_uuid.clone()),
         identity,
         has_signatures: dev.has_signatures(),
     };
-    let verdict = identity::decide(&observed, &known, clone_attached);
+    let mut verdict = identity::decide(&observed, &known, clone_attached);
+    if let (Verdict::Quarantine { reason, .. }, Some((_, f))) = (&mut verdict, &user_part)
+        && observed.identity == IdentityFile::Invalid
+    {
+        *reason = format!(
+            "the MagpieBox folder {f} on this disk is gone or its identity file is missing or damaged"
+        );
+    }
     let release_probe = |dir: Option<PathBuf>| async move {
         if let Some(d) = dir {
             let _ = state.disks.backend.unmount(&d).await;
@@ -648,7 +707,11 @@ async fn identify(state: &Arc<AppState>, dev: &BlockDevice) -> HubResult<Attache
                 .find(|d| d.id == disk_id)
                 .cloned()
                 .ok_or(HubError::NotFound)?;
-            let part = dev.magpiebox_partition().ok_or(HubError::NotFound)?.clone();
+            let part = probe_part
+                .as_ref()
+                .map(|(p, _)| p.clone())
+                .ok_or(HubError::NotFound)?;
+            let user_folder = user_part.as_ref().map(|(_, f)| f.clone());
             let fs = part
                 .fs_type
                 .as_deref()
@@ -670,8 +733,11 @@ async fn identify(state: &Arc<AppState>, dev: &BlockDevice) -> HubResult<Attache
                     };
                 }
                 _ => {
-                    backend.mount(&part.devnode, &dir, fs, true).await?;
-                    mount_dir = Some(dir.clone());
+                    // A user's disk stays unmounted until a job uses it.
+                    if user_folder.is_none() {
+                        backend.mount(&part.devnode, &dir, fs, true).await?;
+                        mount_dir = Some(dir.clone());
+                    }
                     status = match &changed {
                         Some(detail) => AttachStatus::HardwareChanged {
                             disk_id: disk_id.clone(),
@@ -685,7 +751,7 @@ async fn identify(state: &Arc<AppState>, dev: &BlockDevice) -> HubResult<Attache
             }
             let space = match &mount_dir {
                 Some(d) => backend.space(d).await.ok(),
-                None => None,
+                None => probe_space,
             };
             let smart = read_smart(state, dev, disk.smart_device_type.clone()).await;
             // What an admin accepted follows counts that went down (a
@@ -707,6 +773,7 @@ async fn identify(state: &Arc<AppState>, dev: &BlockDevice) -> HubResult<Attache
                 status.name(),
             );
             let name = disk.display();
+            let user_disk = user_folder.is_some();
             state
                 .write(move |tx| {
                     let mut current = catalog::get(tx.conn, &id)?.ok_or(HubError::NotFound)?.state;
@@ -733,6 +800,11 @@ async fn identify(state: &Arc<AppState>, dev: &BlockDevice) -> HubResult<Attache
                             format!("{name}: hardware changed"),
                             format!("{name} was recognised by its identity file, but {detail}. It is mounted read-only \
                                      until an admin confirms the change (for example a new enclosure)."),
+                        ).with_payload(serde_json::json!({ "disk_id": id })))?,
+                        None if st_name == "ready" && user_disk => tx.emit(NewEvent::new(
+                            EventType::DiskPluggedIn,
+                            format!("{name} plugged in"),
+                            format!("{name} was recognised{free}. MagpieBox mounts it only while a job uses it."),
                         ).with_payload(serde_json::json!({ "disk_id": id })))?,
                         None if st_name == "ready" => tx.emit(NewEvent::new(
                             EventType::DiskPluggedIn,
@@ -772,6 +844,12 @@ async fn identify(state: &Arc<AppState>, dev: &BlockDevice) -> HubResult<Attache
                 device: dev.clone(),
                 status,
                 mount_dir,
+                folder: user_folder.map(|path| folder::FolderMount {
+                    partition: part.devnode.clone(),
+                    filesystem: fs,
+                    path,
+                }),
+                used: std::time::Instant::now(),
                 health: health.map(|h| h.as_str().to_string()),
                 smart,
                 since: util::now_str(),
@@ -842,6 +920,8 @@ async fn detach(state: &Arc<AppState>, a: &Attached) {
         return;
     };
     let ejected = matches!(a.status, AttachStatus::Ejected { .. });
+    // A user's disk that was not mounted was unplugged safely.
+    let resting = a.folder.is_some() && a.mount_dir.is_none() && !ejected;
     let res = state
         .write(move |tx| {
             let Some(d) = catalog::get(tx.conn, &id)? else {
@@ -854,7 +934,12 @@ async fn detach(state: &Arc<AppState>, a: &Attached) {
                 "unplugged",
                 serde_json::json!({ "ejected": ejected }),
             )?;
+            if resting && was == DiskState::Mounted {
+                catalog::apply(tx.conn, &id, DiskEvent::EjectRequested)?;
+                catalog::apply(tx.conn, &id, DiskEvent::Ejected)?;
+            }
             if !ejected
+                && !resting
                 && matches!(
                     was,
                     DiskState::Mounted
@@ -950,8 +1035,9 @@ pub(crate) async fn mounted(
         AttachStatus::HardwareChanged { .. } => !writable,
         _ => false,
     };
-    match (&a.mount_dir, ok) {
-        (Some(dir), true) => Ok(dir.clone()),
+    match (&a.folder, &a.mount_dir, ok) {
+        (Some(f), _, true) => folder::open(state, &a, f).await,
+        (None, Some(dir), true) => Ok(dir.clone()),
         _ => Err(HubError::Conflict(format!(
             "the disk is {}, not ready{}",
             a.status.name().replace('_', " "),

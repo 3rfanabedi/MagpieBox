@@ -354,6 +354,14 @@ pub async fn start(
             "a job is using {name}; wait for it to finish or stop it first"
         )));
     }
+    if disk.is_folder_disk()
+        && matches!(req, Start::FilesystemCheck { .. } | Start::EraseTest { .. })
+    {
+        return Err(HubError::BadRequest(format!(
+            "{name} is your own disk with a MagpieBox folder: MagpieBox never erases or repairs it. \
+             Check its filesystem with your computer's own tools (chkdsk on Windows, fsck on Linux)."
+        )));
+    }
     let devnode = a.device.devnode.clone();
     let check = match &req {
         Start::SelfTest { long } => {

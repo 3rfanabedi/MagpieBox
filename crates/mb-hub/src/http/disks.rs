@@ -143,6 +143,40 @@ pub async fn api_approve(
     Ok(StatusCode::ACCEPTED)
 }
 
+/// The partitions of a disk with data, for "use a folder on it".
+pub async fn api_partitions(
+    State(state): State<Arc<AppState>>,
+    ApiAuth(p): ApiAuth,
+    Path(id): Path<String>,
+) -> HubResult<Json<Vec<disks::folder::PartitionView>>> {
+    Ok(Json(
+        disks::folder::partitions(&state, &p.caller, &id).await?,
+    ))
+}
+
+/// The folders at a path of one of those partitions.
+pub async fn api_folders(
+    State(state): State<Arc<AppState>>,
+    ApiAuth(p): ApiAuth,
+    Path(id): Path<String>,
+    Json(req): Json<disks::folder::ListReq>,
+) -> HubResult<Json<disks::folder::FolderList>> {
+    Ok(Json(
+        disks::folder::list(&state, &p.caller, &id, req).await?,
+    ))
+}
+
+/// Keep the disk's files and give MagpieBox one folder on it.
+pub async fn api_use_folder(
+    State(state): State<Arc<AppState>>,
+    ApiAuth(p): ApiAuth,
+    Path(id): Path<String>,
+    Json(req): Json<disks::folder::UseReq>,
+) -> HubResult<StatusCode> {
+    disks::folder::use_folder(&state, &p.caller, &id, req).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn api_eject(
     State(state): State<Arc<AppState>>,
     ApiAuth(p): ApiAuth,

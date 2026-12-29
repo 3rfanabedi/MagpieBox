@@ -8,6 +8,16 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases before
 
 ## Unreleased
 
+- **A folder on your own USB disk.** A disk you already use for your own
+  files no longer has to be erased: on its page, *Keep my files, use a
+  folder* lets you pick or name a folder on it (ext4, XFS, Btrfs, NTFS or
+  exFAT), and backups go into that folder only. The disk keeps its
+  filesystem, label and files; MagpieBox never formats, erases or repairs
+  it. It is mounted only while a job uses it, so it is safe to unplug
+  between jobs. *Use the whole disk* (format it for MagpieBox) is still
+  there. New API: `GET /disks/{id}/partitions`, `POST /disks/{id}/folders`
+  and `POST /disks/{id}/use-folder`.
+
 - Dialogs close by themselves once they have saved (adding a database
   server, a hypervisor, a schedule, a policy, a channel, a user…); until
   now they stayed open until Cancel. *Add an agent* stays open to show its

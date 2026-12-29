@@ -202,6 +202,16 @@ impl Runner {
         check: Check,
         tools: &FsTools,
     ) -> Result<CheckStatus, DiskError> {
+        // Only MagpieBox's own filesystems are checked or repaired; a
+        // user's disk (NTFS, exFAT, Btrfs) is theirs to repair.
+        if let Check::Filesystem { filesystem, .. } = &check
+            && !filesystem.formattable()
+        {
+            return Err(DiskError::Invalid(format!(
+                "MagpieBox checks ext4 and XFS only, not {}",
+                filesystem.title()
+            )));
+        }
         let mut runs = lock(&self.runs);
         if let Some(r) = runs.get(devnode)
             && lock(&r.status).state == CheckState::Running
@@ -559,7 +569,8 @@ pub fn scan(
 
 /// The command for a filesystem check: never anything but a check (`-n`)
 /// unless `repair`.
-pub fn fs_command(tools: &FsTools, part: &Path, fs: Filesystem, repair: bool) -> Command {
+/// None for a filesystem MagpieBox does not check (a user's disk).
+pub fn fs_command(tools: &FsTools, part: &Path, fs: Filesystem, repair: bool) -> Option<Command> {
     let mut cmd = match fs {
         Filesystem::Ext4 => {
             let mut c = Command::new(&tools.e2fsck);
@@ -573,6 +584,7 @@ pub fn fs_command(tools: &FsTools, part: &Path, fs: Filesystem, repair: bool) ->
             }
             c
         }
+        Filesystem::Btrfs | Filesystem::Ntfs | Filesystem::Exfat => return None,
     };
     cmd.arg(part)
         .env_clear()
@@ -581,7 +593,7 @@ pub fn fs_command(tools: &FsTools, part: &Path, fs: Filesystem, repair: bool) ->
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    cmd
+    Some(cmd)
 }
 
 /// What a filesystem tool's exit code means.
@@ -617,7 +629,14 @@ fn fs_check(
     stop: &AtomicBool,
     started: Instant,
 ) {
-    let mut child = match fs_command(tools, part, fs, repair).spawn() {
+    let Some(mut cmd) = fs_command(tools, part, fs, repair) else {
+        lock(st).finish(
+            CheckState::Failed,
+            Some(format!("MagpieBox does not check {}", fs.title())),
+        );
+        return;
+    };
+    let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
             lock(st).finish(
@@ -843,6 +862,7 @@ mod tests {
         let t = FsTools::default();
         let args = |fs, repair| -> Vec<String> {
             fs_command(&t, Path::new("/dev/sdz1"), fs, repair)
+                .unwrap()
                 .get_args()
                 .map(|a| a.to_string_lossy().into_owned())
                 .collect()

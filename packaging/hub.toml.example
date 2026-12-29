@@ -62,6 +62,9 @@ public = false
 enabled = true
 # One mount point per disk id. Disks are mounted read-only unless writing.
 mount_root = "/run/magpiebox/mnt"
+# Your own disk with a MagpieBox folder (it keeps your files) is mounted only
+# while a job uses it, and unmounted this many seconds after: safe to unplug.
+user_disk_idle_secs = 90
 
 [backup]
 # Run backup, verification and restore jobs.

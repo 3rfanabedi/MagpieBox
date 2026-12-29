@@ -28,11 +28,18 @@ pub const IDENTITY_FILE: &str = "mb-disk.json";
 /// Self-describing catalog export (plan B.9.8).
 pub const CATALOG_FILE: &str = "mb-catalog.json";
 
+/// A filesystem MagpieBox mounts. It formats only ext4 and XFS (its own
+/// disks); the others are the user's own disks, where it uses one folder
+/// and never formats, checks or repairs anything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Filesystem {
     Ext4,
     Xfs,
+    Btrfs,
+    /// Windows; mounted with the kernel's ntfs3 driver.
+    Ntfs,
+    Exfat,
 }
 
 impl Filesystem {
@@ -40,14 +47,45 @@ impl Filesystem {
         match self {
             Filesystem::Ext4 => "ext4",
             Filesystem::Xfs => "xfs",
+            Filesystem::Btrfs => "btrfs",
+            Filesystem::Ntfs => "ntfs",
+            Filesystem::Exfat => "exfat",
         }
     }
 
+    /// As blkid names it.
     pub fn parse(s: &str) -> Option<Filesystem> {
         match s {
             "ext4" => Some(Filesystem::Ext4),
             "xfs" => Some(Filesystem::Xfs),
+            "btrfs" => Some(Filesystem::Btrfs),
+            "ntfs" | "ntfs3" => Some(Filesystem::Ntfs),
+            "exfat" => Some(Filesystem::Exfat),
             _ => None,
+        }
+    }
+
+    /// `mount -t`.
+    pub fn mount_type(self) -> &'static str {
+        match self {
+            Filesystem::Ntfs => "ntfs3",
+            f => f.as_str(),
+        }
+    }
+
+    /// MagpieBox formats (and checks and repairs) only its own filesystems.
+    pub fn formattable(self) -> bool {
+        matches!(self, Filesystem::Ext4 | Filesystem::Xfs)
+    }
+
+    /// For people.
+    pub fn title(self) -> &'static str {
+        match self {
+            Filesystem::Ext4 => "ext4",
+            Filesystem::Xfs => "XFS",
+            Filesystem::Btrfs => "Btrfs",
+            Filesystem::Ntfs => "NTFS (Windows)",
+            Filesystem::Exfat => "exFAT",
         }
     }
 }
@@ -235,6 +273,25 @@ impl Backend {
             Backend::Real(r) => r.write_file(dir, name, data).await,
             Backend::Helper(h) => h.local.write_file(dir, name, data).await,
             Backend::Fake(f) => f.write_file(dir, name, data).await,
+        }
+    }
+
+    /// Sub-folders of `dir` on a mounted disk (the hub reads its mounts
+    /// itself; the helper only mounts).
+    pub async fn list_dirs(&self, dir: &Path) -> Result<Vec<String>, DiskError> {
+        match self {
+            Backend::Real(r) => r.list_dirs(dir).await,
+            Backend::Helper(h) => h.local.list_dirs(dir).await,
+            Backend::Fake(f) => f.list_dirs(dir).await,
+        }
+    }
+
+    /// Make the folder `rel` below `dir` (a writable mount).
+    pub async fn make_dirs(&self, dir: &Path, rel: &str) -> Result<(), DiskError> {
+        match self {
+            Backend::Real(r) => r.make_dirs(dir, rel).await,
+            Backend::Helper(h) => h.local.make_dirs(dir, rel).await,
+            Backend::Fake(f) => f.make_dirs(dir, rel).await,
         }
     }
 

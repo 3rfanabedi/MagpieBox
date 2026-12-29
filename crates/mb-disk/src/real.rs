@@ -141,6 +141,13 @@ impl RealOps {
         disk_devnode: &str,
         opts: &FormatOptions,
     ) -> Result<String, DiskError> {
+        // Before anything is written: only MagpieBox's own filesystems.
+        if !opts.filesystem.formattable() {
+            return Err(DiskError::Invalid(format!(
+                "MagpieBox formats ext4 or XFS, not {}",
+                opts.filesystem.title()
+            )));
+        }
         let t = &self.tools;
         run(&t.wipefs, &["--all", "--force", disk_devnode], T_SHORT).await?;
         run(
@@ -165,6 +172,9 @@ impl RealOps {
         let part = first_partition(disk_devnode);
         run(&t.wipefs, &["--all", "--force", &part], T_SHORT).await?;
         match opts.filesystem {
+            f @ (Filesystem::Btrfs | Filesystem::Ntfs | Filesystem::Exfat) => {
+                return Err(DiskError::Invalid(format!("cannot format {}", f.title())));
+            }
             Filesystem::Ext4 => {
                 run(
                     &t.mkfs_ext4,
@@ -212,11 +222,16 @@ impl RealOps {
         let mode = if read_only { "ro" } else { "rw" };
         // nosymfollow: a symlink planted on a disk (taken away and changed)
         // is never followed, so no write leaves the disk.
-        let opts = format!("nosuid,nodev,noexec,nosymfollow,noatime,{mode}");
+        let mut opts = format!("nosuid,nodev,noexec,nosymfollow,noatime,{mode}");
+        // Windows and Mac filesystems keep no Unix owners: everything on
+        // them is root's and private, like on MagpieBox's own disks.
+        if matches!(fs, Filesystem::Ntfs | Filesystem::Exfat) {
+            opts.push_str(",uid=0,gid=0,fmask=0077,dmask=0077");
+        }
         let dir_s = dir.display().to_string();
         run(
             &self.tools.mount,
-            &["-t", fs.as_str(), "-o", &opts, part_devnode, &dir_s],
+            &["-t", fs.mount_type(), "-o", &opts, part_devnode, &dir_s],
             T_SHORT,
         )
         .await?;
@@ -286,6 +301,23 @@ impl RealOps {
             .await
             .map_err(DiskError::io)?;
         Ok(())
+    }
+
+    /// Sub-folders of `dir` on a mounted disk, for the folder picker.
+    pub async fn list_dirs(&self, dir: &Path) -> Result<Vec<String>, DiskError> {
+        let dir = dir.to_path_buf();
+        tokio::task::spawn_blocking(move || list_dirs_in(&dir))
+            .await
+            .map_err(|e| DiskError::Invalid(e.to_string()))?
+    }
+
+    /// Make `rel` (and its parents) below `dir` on a writable mount: the
+    /// folder MagpieBox uses on a user's disk.
+    pub async fn make_dirs(&self, dir: &Path, rel: &str) -> Result<(), DiskError> {
+        check_rel(rel)?;
+        tokio::fs::create_dir_all(dir.join(rel))
+            .await
+            .map_err(DiskError::io)
     }
 
     /// Free and total bytes of a mounted filesystem.
@@ -413,5 +445,104 @@ mod tests {
         assert_eq!(first_partition("/dev/sdb"), "/dev/sdb1");
         assert_eq!(first_partition("/dev/nvme0n1"), "/dev/nvme0n1p1");
         assert_eq!(first_partition("/dev/mmcblk0"), "/dev/mmcblk0p1");
+    }
+}
+
+/// Folders a person would pick from: not hidden ones, not the system's
+/// own (Windows' recycle bin and volume information, lost+found), not
+/// links. At most 1000, sorted.
+pub(crate) fn list_dirs_in(dir: &Path) -> Result<Vec<String>, DiskError> {
+    const SKIP: [&str; 4] = [
+        "$RECYCLE.BIN",
+        "System Volume Information",
+        "lost+found",
+        "RECYCLER",
+    ];
+    let mut v: Vec<String> = std::fs::read_dir(dir)
+        .map_err(DiskError::io)?
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| !n.starts_with('.') && !SKIP.iter().any(|s| s.eq_ignore_ascii_case(n)))
+        .collect();
+    v.sort_by_key(|n| n.to_lowercase());
+    v.truncate(1000);
+    Ok(v)
+}
+
+/// A folder path below a mount: plain names only (no `..`, no absolute
+/// path, no control characters), at most 8 levels.
+pub fn check_rel(rel: &str) -> Result<(), DiskError> {
+    let parts: Vec<&str> = rel.split('/').collect();
+    let ok = !rel.is_empty()
+        && parts.len() <= 8
+        && parts.iter().all(|p| {
+            !p.is_empty()
+                && *p != "."
+                && *p != ".."
+                && p.len() <= 120
+                && !p
+                    .chars()
+                    .any(|c| c.is_control() || "\\:*?\"<>|".contains(c))
+        });
+    if ok {
+        Ok(())
+    } else {
+        Err(DiskError::Invalid(format!(
+            "{rel:?} is not a plain folder path such as Backups/MagpieBox"
+        )))
+    }
+}
+
+#[cfg(test)]
+mod folder_tests {
+    #![allow(clippy::unwrap_used)]
+    use super::{check_rel, list_dirs_in};
+
+    #[test]
+    fn folder_paths_stay_below_the_mount() {
+        for ok in [
+            "Backups",
+            "Backups/MagpieBox",
+            "My backups/2026",
+            "a/b/c/d/e/f/g/h",
+        ] {
+            assert!(check_rel(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "",
+            "/Backups",
+            "Backups/",
+            "../etc",
+            "Backups/../..",
+            "./x",
+            "a//b",
+            "a\\b",
+            "C:",
+            "a/b/c/d/e/f/g/h/i",
+            "x\ny",
+            "what?",
+            "a\"b",
+        ] {
+            assert!(check_rel(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_picker_lists_folders_people_choose_from() {
+        let d = tempfile::tempdir().unwrap();
+        for n in [
+            "Photos",
+            "backups",
+            ".hidden",
+            "$RECYCLE.BIN",
+            "System Volume Information",
+            "lost+found",
+        ] {
+            std::fs::create_dir(d.path().join(n)).unwrap();
+        }
+        std::fs::write(d.path().join("notes.txt"), b"x").unwrap();
+        std::os::unix::fs::symlink(d.path().join("Photos"), d.path().join("link")).unwrap();
+        assert_eq!(list_dirs_in(d.path()).unwrap(), ["backups", "Photos"]);
     }
 }

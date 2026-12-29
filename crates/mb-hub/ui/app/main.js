@@ -84,7 +84,7 @@
       var dv = x.device || {}, what = (dv.model || 'Disk') + ' · ' + (dv.serial || 'no serial') + ' · ' + A.bytes(dv.size_bytes);
       if (x.disk_id && flagged[x.disk_id]) return;
       if (x.status === 'new') issues.push({ severity: 'warning', title: 'New disk waiting for approval', detail: what, action: { label: 'Review', href: '#disk/' + x.disk_id } });
-      else if (x.status === 'foreign') issues.push({ severity: 'info', title: 'Disk with existing data plugged in', detail: what + ' · not touched unless an admin approves erasing it', action: { label: 'Review', href: '#disk/' + x.disk_id } });
+      else if (x.status === 'foreign') issues.push({ severity: 'info', title: 'Disk with existing data plugged in', detail: what + ' · not touched until an admin chooses a folder on it or approves erasing it', action: { label: 'Review', href: '#disk/' + x.disk_id } });
       else if (x.status === 'not_allowed') issues.push({ severity: 'warning', title: 'USB disk plugged in but not allowed', detail: what + (dv.usb_port ? ' · USB port ' + dv.usb_port : '') + ' · allow its port or model to use it', action: { label: 'Devices', href: '#disks/devices' } });
       else if (x.status === 'error') issues.push({ severity: 'error', title: 'Could not read a plugged-in disk', detail: what + ' · ' + (x.message || 'read error') + ' · MagpieBox tries again every few minutes', action: { label: 'Devices', href: '#disks/devices' } });
       else if (x.status === 'hardware_changed') issues.push({ severity: 'warning', title: 'A known disk came back in different hardware', detail: what, action: { label: 'Review', href: x.disk_id ? '#disk/' + x.disk_id : '#disks/devices' } });

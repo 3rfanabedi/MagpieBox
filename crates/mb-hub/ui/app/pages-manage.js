@@ -97,7 +97,9 @@
   }
 
   /* The folder picker: open folders one level at a time; the open folder
-     is where the data goes, and a new sub-folder can be named. */
+     is where the data goes, and a new sub-folder can be named. `list`
+     (path → {path, folders, exists}) lists another place than storage
+     (a folder on the user's own USB disk). */
   function FolderPicker(p) {
     var path = p.path || '', parts = path ? path.split('/') : [];
     var ls = R.useState({ path: null, folders: p.top || null, error: null, busy: false }), list = ls[0], setList = ls[1];
@@ -106,7 +108,7 @@
       if (path === '' && p.top) { setList({ path: '', folders: p.top, error: null, busy: false }); return; }
       var gone = false;
       setList(function (o) { return Object.assign({}, o, { busy: true, error: null }); });
-      post('/destinations/browse', { spec: p.spec, secret: p.secret || null, path: path, id: p.id || null }).then(function (r) {
+      (p.list ? p.list(path) : post('/destinations/browse', { spec: p.spec, secret: p.secret || null, path: path, id: p.id || null })).then(function (r) {
         if (!gone) setList({ path: r.path, folders: r.folders, error: r.exists ? null : 'new', busy: false });
       }, function (e) { if (!gone) setList({ path: path, folders: [], error: e.message, busy: false }); });
       return function () { gone = true; };
@@ -117,7 +119,7 @@
       if (!n || /(^|\/)\.\.?(\/|$)/.test(n)) return;
       setNewName(''); p.onPath(path ? path + '/' + n : n);
     }
-    var crumbs = [h('button', { key: 'root', type: 'button', className: 'app-crumb', onClick: function () { open(''); }, disabled: !path }, h(MB.Icon, { name: 'cloud', size: 13 }), ' Top')];
+    var crumbs = [h('button', { key: 'root', type: 'button', className: 'app-crumb', onClick: function () { open(''); }, disabled: !path }, h(MB.Icon, { name: p.rootIcon || 'cloud', size: 13 }), ' ' + (p.rootLabel || 'Top'))];
     parts.forEach(function (c, i) {
       var rel = parts.slice(0, i + 1).join('/');
       crumbs.push(h('span', { key: 's' + i, className: 'mb-t3', 'aria-hidden': 'true' }, '/'));
@@ -126,7 +128,7 @@
     return h('div', { className: 'app-picker' },
       h('nav', { className: 'app-picker-path', 'aria-label': 'Folder' }, crumbs),
       list.busy ? h('div', { className: 'mb-t3 app-picker-note' }, 'Opening…')
-        : list.error === 'new' ? h(MB.Alert, { tone: 'info', title: 'A new folder' }, 'It does not exist yet: MagpieBox makes it with the first backup.')
+        : list.error === 'new' ? h(MB.Alert, { tone: 'info', title: 'A new folder' }, p.newNote || 'It does not exist yet: MagpieBox makes it with the first backup.')
         : list.error ? h(MB.Alert, { tone: 'danger', title: 'Could not open this folder' }, list.error)
         : !list.folders || !list.folders.length ? h('div', { className: 'mb-t3 app-picker-note' }, 'No folders inside. The data goes straight here.')
         : h('ul', { className: 'app-picker-list' }, list.folders.map(function (f) {
@@ -1490,7 +1492,7 @@
       h(A.Field, { label: 'The vault', bind: f.bind('mode'), options: [['auto_unlock', 'Unlocks automatically (key file on the hub; unattended backups)'], ['passphrase_only', 'Asks for the passphrase (nothing on disk can unlock it)']] }));
   }
 
-  window.MBForms = { useTrial: useTrial, davHint: davHint, KINDS: KINDS, GROUPS: GROUPS, kindOf: kindOf, specFrom: specFrom, kindFields: kindFields, installWays: installWays, CopyButton: CopyButton,
+  window.MBForms = { FolderPicker: FolderPicker, useTrial: useTrial, davHint: davHint, KINDS: KINDS, GROUPS: GROUPS, kindOf: kindOf, specFrom: specFrom, kindFields: kindFields, installWays: installWays, CopyButton: CopyButton,
     HypervisorDialog: HypervisorDialog, DatabaseDialog: DatabaseDialog, GuestPicker: GuestPicker, DbPicker: DbPicker, dbSelection: dbSelection, guestSelection: guestSelection,
     KEEP: KEEP, builderOf: builderOf, cronOf: cronOf, SchedulePreview: SchedulePreview, DAYS: DAYS, hvWord: hvWord, LABEL: LABEL, READY: READY,
     AgentsCard: AgentsCard, HypervisorsCard: HypervisorsCard, DatabasesCard: DatabasesCard, dbText: dbText, PointInTime: PointInTime, ENGINES: ENGINES, StorageManage: StorageManage, DatabaseDialog: DatabaseDialog, HypervisorDialog: HypervisorDialog, DiskAdmin: DiskAdmin, PolicyDialog: PolicyDialog, ScheduleDialog: ScheduleDialog, DryRun: DryRun, Account: Account, Tokens: Tokens, Users: Users, Vault: Vault, ruleText: ruleText };

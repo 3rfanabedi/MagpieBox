@@ -116,6 +116,31 @@ pub fn blank_usb_disk(name: &str, serial: &str, size_bytes: u64) -> BlockDevice 
     }
 }
 
+/// A USB disk the user formatted and uses for their own files: one
+/// partition with `fs` (as blkid names it: `ntfs`, `exfat`, `ext4`…).
+pub fn user_usb_disk(
+    name: &str,
+    serial: &str,
+    size_bytes: u64,
+    fs: &str,
+    fs_uuid: &str,
+) -> BlockDevice {
+    let mut d = blank_usb_disk(name, serial, size_bytes);
+    d.part_table = Some("gpt".into());
+    d.partitions = vec![Partition {
+        name: format!("{name}1"),
+        devnode: format!("/dev/{name}1"),
+        majmin: "8:17".into(),
+        size_bytes: size_bytes.saturating_sub(2 * 1024 * 1024),
+        fs_type: Some(fs.into()),
+        fs_uuid: Some(fs_uuid.into()),
+        fs_label: Some("MyFiles".into()),
+        part_name: Some("Basic data partition".into()),
+        part_type: None,
+    }];
+    d
+}
+
 impl FakeDisks {
     /// Fake disks whose filesystems are real directories under `root`.
     pub fn with_data_root(root: PathBuf) -> FakeDisks {
@@ -146,11 +171,22 @@ impl FakeDisks {
             let mut w = self.lock();
             w.next_seq += 1;
             dev.diskseq = Some(w.next_seq);
-            let (files, content) = w
+            let (files, mut content) = w
                 .disks
                 .remove(&dev.name)
                 .map(|d| (d.files, d.content))
                 .unwrap_or_default();
+            // A user's disk already has a filesystem (and their files).
+            if content.is_none()
+                && let (Some(root), [p]) = (&self.data_root, dev.partitions.as_slice())
+                && p.part_name.as_deref() != Some(PARTITION_NAME)
+                && let Some(uuid) = &p.fs_uuid
+            {
+                let dir = root.join(format!("user-{uuid}"));
+                if std::fs::create_dir_all(&dir).is_ok() {
+                    content = Some(dir);
+                }
+            }
             w.log.push(format!("plug {}", dev.name));
             w.disks.insert(
                 dev.name.clone(),
@@ -261,6 +297,30 @@ impl FakeDisks {
             .ok_or_else(|| DiskError::Invalid(format!("nothing mounted at {}", dir.display())))
     }
 
+    /// The disk mounted at `path` or above it, and the part below the mount.
+    fn by_path<'a>(
+        w: &'a mut World,
+        path: &Path,
+    ) -> Result<(&'a mut FakeDisk, PathBuf), DiskError> {
+        let d = w
+            .disks
+            .values_mut()
+            .find(|d| {
+                d.mounted_at
+                    .as_ref()
+                    .is_some_and(|(p, _)| path.starts_with(p))
+            })
+            .ok_or_else(|| DiskError::Invalid(format!("nothing mounted at {}", path.display())))?;
+        let rel = match &d.mounted_at {
+            Some((p, _)) => path
+                .strip_prefix(p)
+                .map(Path::to_path_buf)
+                .unwrap_or_default(),
+            None => PathBuf::new(),
+        };
+        Ok((d, rel))
+    }
+
     pub async fn format(
         &self,
         disk_devnode: &str,
@@ -303,15 +363,19 @@ impl FakeDisks {
     pub async fn mount(&self, part: &str, dir: &Path, read_only: bool) -> Result<(), DiskError> {
         let mut w = self.lock();
         let d = Self::by_devnode(&mut w, part)?;
-        if d.dev
-            .partitions
-            .first()
-            .and_then(|p| p.part_name.as_deref())
-            != Some(PARTITION_NAME)
-        {
+        let p = d.dev.partitions.first();
+        let ours = p.and_then(|p| p.part_name.as_deref()) == Some(PARTITION_NAME);
+        let supported = p
+            .and_then(|p| p.fs_type.as_deref())
+            .and_then(crate::Filesystem::parse)
+            .is_some();
+        if !ours && !supported {
             return Err(DiskError::Invalid(
-                "fake backend only mounts MagpieBox partitions".into(),
+                "fake backend mounts MagpieBox partitions and supported filesystems only".into(),
             ));
+        }
+        if d.mounted_at.is_some() {
+            return Err(DiskError::Invalid("already mounted".into()));
         }
         if let Some(content) = &d.content {
             if let Some(parent) = dir.parent() {
@@ -356,35 +420,60 @@ impl FakeDisks {
 
     pub async fn read_file(&self, dir: &Path, name: &str) -> Result<Option<Vec<u8>>, DiskError> {
         let mut w = self.lock();
-        let d = Self::by_dir(&mut w, dir)?;
+        let (d, rel) = Self::by_path(&mut w, dir)?;
         match &d.content {
-            Some(c) => match std::fs::read(c.join(name)) {
+            Some(c) => match std::fs::read(c.join(&rel).join(name)) {
                 Ok(b) => Ok(Some(b)),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
                 Err(e) => Err(DiskError::io(e)),
             },
-            None => Ok(d.files.get(name).cloned()),
+            None => Ok(d.files.get(&rel.join(name).display().to_string()).cloned()),
         }
     }
 
     pub async fn write_file(&self, dir: &Path, name: &str, data: &[u8]) -> Result<(), DiskError> {
         let mut w = self.lock();
-        let d = Self::by_dir(&mut w, dir)?;
+        let (d, rel) = Self::by_path(&mut w, dir)?;
         if d.mounted_at.as_ref().is_some_and(|(_, ro)| *ro) {
             return Err(DiskError::Invalid("read-only file system".into()));
         }
         match &d.content {
-            Some(c) => std::fs::write(c.join(name), data).map_err(DiskError::io),
+            Some(c) => std::fs::write(c.join(&rel).join(name), data).map_err(DiskError::io),
             None => {
-                d.files.insert(name.to_string(), data.to_vec());
+                d.files
+                    .insert(rel.join(name).display().to_string(), data.to_vec());
                 Ok(())
             }
         }
     }
 
+    /// Sub-folders of `dir` (a mounted disk, or a folder on it).
+    pub async fn list_dirs(&self, dir: &Path) -> Result<Vec<String>, DiskError> {
+        let mut w = self.lock();
+        let (d, rel) = Self::by_path(&mut w, dir)?;
+        match &d.content {
+            Some(c) => crate::real::list_dirs_in(&c.join(rel)),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Make `rel` (and its parents) below `dir`, on a writable mount.
+    pub async fn make_dirs(&self, dir: &Path, rel: &str) -> Result<(), DiskError> {
+        crate::real::check_rel(rel)?;
+        let mut w = self.lock();
+        let (d, below) = Self::by_path(&mut w, dir)?;
+        if d.mounted_at.as_ref().is_some_and(|(_, ro)| *ro) {
+            return Err(DiskError::Invalid("read-only file system".into()));
+        }
+        match &d.content {
+            Some(c) => std::fs::create_dir_all(c.join(below).join(rel)).map_err(DiskError::io),
+            None => Ok(()),
+        }
+    }
+
     pub async fn space(&self, dir: &Path) -> Result<(u64, u64), DiskError> {
         let mut w = self.lock();
-        let d = Self::by_dir(&mut w, dir)?;
+        let (d, _) = Self::by_path(&mut w, dir)?;
         let total = d.dev.size_bytes;
         let used: u64 = match &d.content {
             Some(c) => du(c),

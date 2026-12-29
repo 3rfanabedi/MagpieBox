@@ -258,7 +258,7 @@ pub async fn begin_disk_write(state: &AppState, id: &str, at: &Located) -> HubRe
     state
         .write(move |tx| catalog::apply(tx.conn, &i, DiskEvent::StartWrite).map(drop))
         .await?;
-    if let Err(e) = set_writable(state, at, true).await {
+    if let Err(e) = set_writable(state, id, at, true).await {
         write_done(state, id).await;
         writers.remove(id);
         return Err(e);
@@ -277,7 +277,7 @@ pub async fn end_disk_write(state: &AppState, id: &str, at: &Located) -> HubResu
         return Ok(());
     }
     writers.remove(id);
-    let r = set_writable(state, at, false).await;
+    let r = set_writable(state, id, at, false).await;
     write_done(state, id).await;
     r
 }
@@ -294,10 +294,20 @@ async fn write_done(state: &AppState, id: &str) {
         .await;
 }
 
-pub async fn set_writable(state: &AppState, at: &Located, writable: bool) -> HubResult<()> {
-    match (at.online, at.dir()) {
-        (false, Some(dir)) => Ok(state.disks.backend.remount(dir, !writable).await?),
-        _ => Ok(()),
+/// Remount a USB disk read-write or back read-only. The mount point, not
+/// `at`: on a user's disk the repositories are in a folder below it.
+pub async fn set_writable(
+    state: &AppState,
+    id: &str,
+    at: &Located,
+    writable: bool,
+) -> HubResult<()> {
+    if at.online {
+        return Ok(());
+    }
+    match crate::disks::folder::mount_point(state, id).await {
+        Some(dir) => Ok(state.disks.backend.remount(&dir, !writable).await?),
+        None => Err(HubError::Conflict("the disk is not mounted".into())),
     }
 }
 

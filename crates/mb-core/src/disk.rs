@@ -8,6 +8,7 @@
 //!  ▲                   │fail                │ attach (identity ok) │ detach
 //!  └───────────────────┘                    ▼                      │
 //! UNKNOWN_FOREIGN ──approve(erase)──▶ FORMATTING   MOUNTED ─eject─▶ EJECT_PENDING
+//! UNKNOWN_FOREIGN ──use a folder (keeps the data)──▶ MOUNTED
 //!                                           │ (later phases: REQUESTED, WRITING, VERIFYING)
 //! any registered state ──quarantine──▶ QUARANTINE ──release (admin only)──▶ ON_SHELF
 //! any registered state ──retire──▶ RETIRED (final)   ON_SHELF ──lost──▶ LOST ──found──▶ ON_SHELF
@@ -106,6 +107,9 @@ impl DiskState {
 pub enum DiskEvent {
     /// Admin approved formatting (for foreign disks: with the erase step).
     ApproveFormat,
+    /// Admin chose to keep the data on a disk and give MagpieBox one folder
+    /// on it (its signed identity is in that folder). Nothing is erased.
+    UseFolder,
     FormatSucceeded,
     FormatFailed,
     /// Registered disk plugged in, identity verified, mounted read-only.
@@ -147,6 +151,8 @@ pub fn transition(from: DiskState, event: DiskEvent) -> Result<DiskState, Illega
     use DiskState as S;
     let to = match (from, event) {
         (S::New | S::UnknownForeign, E::ApproveFormat) => S::Formatting,
+        // Only a disk with a filesystem (foreign): a blank one has no folder.
+        (S::UnknownForeign, E::UseFolder) => S::Mounted,
         (S::Formatting, E::FormatSucceeded) => S::Mounted,
         // A failed format leaves the disk in an unknown condition.
         (S::Formatting, E::FormatFailed) => S::UnknownForeign,
@@ -204,8 +210,9 @@ mod tests {
     use DiskEvent as E;
     use DiskState as S;
 
-    const EVENTS: [DiskEvent; 18] = [
+    const EVENTS: [DiskEvent; 19] = [
         E::ApproveFormat,
+        E::UseFolder,
         E::FormatSucceeded,
         E::FormatFailed,
         E::AttachedVerified,
@@ -258,6 +265,18 @@ mod tests {
             s = transition(s, e).unwrap();
             assert_eq!(s, want, "after {e:?}");
         }
+    }
+
+    #[test]
+    fn only_a_disk_with_data_can_give_a_folder() {
+        for s in S::ALL {
+            assert_eq!(
+                transition(s, E::UseFolder).is_ok(),
+                s == S::UnknownForeign,
+                "{s:?}"
+            );
+        }
+        assert_eq!(transition(S::UnknownForeign, E::UseFolder), Ok(S::Mounted));
     }
 
     #[test]

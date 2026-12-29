@@ -585,9 +585,13 @@
           h(MB.Metric, { label: 'Size', value: A.bytes(d.size_bytes, 1) }),
           h(MB.Metric, { label: 'Free', value: A.bytes(d.free_bytes_last), sub: d.state === 'mounted' ? 'live' : 'as of last mount' }),
           h(MB.Metric, { label: 'Last plugged in', value: d.last_plugged_at ? A.ago(d.last_plugged_at) : 'never', sub: A.dateTime(d.last_plugged_at) })),
-        h(A.Kv, { items: Object.assign({ State: (d.state || '').replace(/_/g, ' '), Health: d.health + (d.health_detail ? ' · ' + d.health_detail : ''), Serial: d.serial, WWN: d.wwn, Filesystem: (d.filesystem || '—') + ' · ' + (d.fs_label || ''), 'FS UUID': d.fs_uuid, USB: (d.usb_vendor_id || '') + ':' + (d.usb_product_id || '') + ' · ' + (d.usb_driver || ''), Registered: A.dateTime(d.registered_at) }, d.smart_accepted ? { 'SMART accepted': smartAccepted(d.smart_accepted) } : {}, { Notes: foreign ? d.foreign_reason : d.notes }) }),
+        d.folder && d.state !== 'retired' ? h(MB.Alert, { tone: 'info', title: 'Your own disk: MagpieBox uses one folder on it' },
+          h('p', null, 'Backups go to ', h('span', { className: 'mb-mono' }, d.folder), ' on ' + (d.fs_label || 'the disk') + '. Your other files stay as they are; MagpieBox never formats, erases or repairs this disk.'),
+          h('p', { className: 'mb-t3' }, d.attached ? (d.attached.mounted ? 'Mounted now for a job: wait until it finishes before you unplug it.' : 'Not mounted: safe to unplug. It is mounted only while a job uses it.') : 'Plug it in when a job needs it.')) : null,
+        h(A.Kv, { items: Object.assign({ State: (d.state || '').replace(/_/g, ' '), Health: d.health + (d.health_detail ? ' · ' + d.health_detail : ''), Serial: d.serial, WWN: d.wwn, Filesystem: (d.filesystem || '—') + ' · ' + (d.fs_label || ''), 'FS UUID': d.fs_uuid }, d.folder ? { 'MagpieBox folder': d.folder } : {}, { USB: (d.usb_vendor_id || '') + ':' + (d.usb_product_id || '') + ' · ' + (d.usb_driver || ''), Registered: A.dateTime(d.registered_at) }, d.smart_accepted ? { 'SMART accepted': smartAccepted(d.smart_accepted) } : {}, { Notes: foreign ? d.foreign_reason : d.notes }) }),
         actions.length ? h('div', { className: 'mb-row', style: { marginTop: 12 } }, actions) : null,
-        fresh ? h(QuickCheck, { d: d, admin: admin, onApprove: function () { setDialog('approve'); }, reload: load.reload }) : null,
+        foreign && admin && d.attached && d.attached.status === 'foreign' ? h(KeepOrErase, { d: d, onFolder: function () { setDialog('folder'); }, whole: dialog === 'whole', onWhole: function () { setDialog('whole'); } }) : null,
+        fresh && (!foreign || dialog === 'whole' || dialog === 'approve' || !admin || !(d.attached && d.attached.status === 'foreign')) ? h(QuickCheck, { d: d, admin: admin, onApprove: function () { setDialog('approve'); }, reload: load.reload }) : null,
         foreign ? null : h(window.MBAssure.OffsiteSwitch, { d: d, onDone: load.reload }),
         h(window.MBForms.DiskAdmin, { d: d, repos: repos.length, reload: load.reload })),
       tab !== 'history' ? null : h(MB.BentoCard, Object.assign({ span: 12, flush: true, icon: 'logs', title: 'History', meta: hist.length + ' events' },
@@ -599,6 +603,7 @@
         h(A.Table, { cols: ['Source', 'Snapshots', 'Expired', 'Last backup', 'Verified'], empty: 'No backups on this disk yet.', rows: repos.map(function (r) {
           return h('tr', { key: r.id }, h('td', null, h('a', { href: '#source/' + r.source_id }, r.source_name)), h('td', { className: 'mb-mono' }, r.snapshots), h('td', { className: 'mb-mono' }, r.expired), h('td', { className: 'mb-mono' }, A.ago(r.last_backup_at)), h('td', null, r.subsets_verified + '/12'));
         }) })),
+      dialog === 'folder' ? h(UseFolderDialog, { d: d, onCancel: function () { setDialog(null); }, onDone: function () { setDialog(null); load.reload(); } }) : null,
       dialog === 'approve' ? h(ApproveDialog, { d: d, onCancel: function () { setDialog(null); }, onDone: function () { setDialog(null); load.reload(); }, act: act }) : null,
       dialog === 'smart' ? h(MB.ConfirmDialog, { icon: 'check', title: 'Accept the SMART numbers of ' + A.destName(d) + '?', description: 'Do this after you checked the backups on it and the numbers stayed the same. The disk then warns again only when a count grows; heat and a failing drive always warn.',
         details: { Disk: A.destName(d) + ' · ' + (d.serial || ''), Now: d.health_detail || '' },
@@ -695,12 +700,14 @@
         h('div', { className: 'mb-row' },
           h(MB.Button, { icon: 'activity', disabled: !can, onClick: function () { start({ tool: 'surface_scan' }, 'Surface scan started'); } }, 'Start surface scan'),
           h(MB.Button, { variant: 'ghost', icon: 'activity', disabled: !can, onClick: function () { start({ tool: 'quick_scan' }, 'Quick scan started'); } }, 'Quick scan (a minute or two)'))),
-      h(MB.BentoCard, { span: 6, icon: 'shield-check', title: 'Filesystem check', meta: d.filesystem || '' },
+      d.folder ? h(MB.BentoCard, { span: 12, icon: 'folder', title: 'Filesystem check and erase test', meta: 'not on your own disk' },
+        h('p', null, name + ' is your own disk with a MagpieBox folder: MagpieBox never repairs or erases it. Check its filesystem with your computer\'s own tools (chkdsk on Windows, fsck on Linux, First Aid on a Mac).')) : null,
+      d.folder ? null : h(MB.BentoCard, { span: 6, icon: 'shield-check', title: 'Filesystem check', meta: d.filesystem || '' },
         h('p', null, 'Checks the MagpieBox filesystem on the disk; the repair fixes what it finds. The disk is unmounted meanwhile, then mounted and checked again.'),
         h('div', { className: 'mb-row' },
           h(MB.Button, { icon: 'shield-check', disabled: !can, onClick: function () { start({ tool: 'filesystem_check' }, 'Filesystem check started'); } }, 'Check'),
           h(MB.Button, { variant: 'ghost', icon: 'refresh', disabled: !can, onClick: function () { setDialog('repair'); } }, 'Check and repair…'))),
-      h(MB.BentoCard, { span: 6, icon: 'trash', title: 'Erase test', meta: 'fixes pending sectors' },
+      d.folder ? null : h(MB.BentoCard, { span: 6, icon: 'trash', title: 'Erase test', meta: 'fixes pending sectors' },
         h('p', null, 'Writes zeros to every sector and reads them back, so the drive rewrites or replaces sectors it could not read. Then ' + name + ' is formatted again under the same name, empty. About 16–24 hours for 4–5 TB.'),
         v.only_copy.length ? h(MB.Alert, { tone: 'warning', title: 'Not yet: these jobs have their newest backup only on ' + name }, v.only_copy.join(', ') + '. Back them up to other storage first (or use Move backups and retire).') : null,
         h(MB.Button, { variant: 'danger', icon: 'trash', disabled: !can || v.only_copy.length > 0, onClick: function () { setDialog('erase'); } }, 'Erase test…')),
@@ -735,6 +742,55 @@
     if (e.kind === 'state' && j.from) return j.from.replace(/_/g, ' ') + ' → ' + j.to.replace(/_/g, ' ');
     if (e.kind === 'smart') return 'SMART ' + (j.passed === false ? 'failed' : 'passed') + (j.pending_sectors ? ' · ' + j.pending_sectors + ' pending sectors' : '');
     return e.kind.replace(/_/g, ' ');
+  }
+
+  /* A disk with data: keep the files and use one folder on it, or give
+     MagpieBox the whole disk (quick scan, then format: everything erased). */
+  function KeepOrErase(p) {
+    return h('div', { className: 'app-choice', role: 'group', 'aria-label': 'How to use this disk', style: { marginTop: 12 } },
+      h('h3', null, 'This disk has files on it. How should MagpieBox use it?'),
+      h('div', { className: 'app-choice-row' },
+        h('div', { className: 'app-choice-opt' },
+          h('b', null, h(MB.Icon, { name: 'folder', size: 15 }), ' Keep my files, use a folder'),
+          h('p', { className: 'mb-t3' }, 'You keep using the disk for your own files. Backups go into one folder you choose; nothing else is changed. Works with ext4, XFS, Btrfs, NTFS (Windows) and exFAT.'),
+          h(MB.Button, { variant: 'primary', icon: 'folder', onClick: p.onFolder }, 'Choose a folder…')),
+        h('div', { className: 'app-choice-opt' },
+          h('b', null, h(MB.Icon, { name: 'drive', size: 15 }), ' Use the whole disk'),
+          h('p', { className: 'mb-t3' }, 'MagpieBox checks, then formats the disk for backups and archives only. Everything on it is erased.'),
+          p.whole ? h('p', { className: 'mb-t3' }, 'Below: check the disk, then approve formatting.') : h(MB.Button, { variant: 'ghost', icon: 'alert-triangle', onClick: p.onWhole }, 'Use the whole disk…'))));
+  }
+
+  /* Keep the files on the disk, give MagpieBox one folder of a partition
+     (POST /disks/{id}/use-folder). Partitions and folders are read with
+     the disk mounted read-only for a moment. */
+  function UseFolderDialog(p) {
+    var d = p.d, id = d.id, path0 = '/disks/' + id + '/partitions', load = A.useLoad([path0]);
+    var ps = R.useState(null), part = ps[0], setPart = ps[1];
+    var fs = R.useState(''), folder = fs[0], setFolder = fs[1];
+    var is = R.useState(null), info = is[0], setInfo = is[1];
+    var parts = (load.data && load.data[path0]) || [], usable = parts.filter(function (x) { return !x.unusable; });
+    var uuid = part || (usable[0] && usable[0].fs_uuid), cur = parts.filter(function (x) { return x.fs_uuid === uuid; })[0];
+    var name = d.model || 'this disk';
+    function partName(x) { return (x.label || 'no name') + ' · ' + x.title + ' · ' + A.bytes(x.size_bytes, 1); }
+    function list(rel) {
+      return A.api('/disks/' + id + '/folders', { method: 'POST', body: { fs_uuid: uuid, path: rel } }).then(function (r) { setInfo(r); return r; });
+    }
+    return h(A.FormDialog, { title: 'Use a folder on ' + name, icon: 'folder', width: 640, submitLabel: 'Use this folder', submitIcon: 'check',
+      description: 'Your files stay as they are. MagpieBox writes only into the folder you choose, and mounts the disk only while a job uses it.',
+      disabled: !uuid || !folder, onClose: p.onCancel, onDone: p.onDone,
+      onSubmit: function () { return A.api('/disks/' + id + '/use-folder', { method: 'POST', body: { fs_uuid: uuid, folder: folder } }); } },
+      !load.data ? h('p', { className: 'mb-t3' }, load.error ? load.error.message : 'Reading the disk…')
+        : !usable.length ? h(MB.Alert, { tone: 'warning', title: 'No partition MagpieBox can use' }, (parts[0] && parts[0].unusable) || 'MagpieBox uses folders on ext4, XFS, Btrfs, NTFS and exFAT.')
+        : h(F, null,
+          parts.length > 1 ? h('div', { className: 'mb-field' }, h('label', { htmlFor: 'uf-part' }, 'Partition'),
+            h('select', { id: 'uf-part', className: 'mb-input', value: uuid, onChange: function (e) { setPart(e.target.value); setFolder(''); setInfo(null); } },
+              parts.map(function (x) { return h('option', { key: x.fs_uuid, value: x.fs_uuid, disabled: !!x.unusable }, partName(x) + (x.unusable ? ' (cannot be used)' : '')); }))) 
+            : h('p', { className: 'mb-t2' }, 'Partition: ' + partName(cur)),
+          h('div', { className: 'mb-field' }, h('span', { className: 'app-label' }, 'Folder for the backups'),
+            h(window.MBForms.FolderPicker, { key: uuid, path: folder, onPath: setFolder, list: list, rootIcon: 'drive', rootLabel: (cur && cur.label) || 'Disk',
+              newNote: 'It does not exist yet: MagpieBox makes it when you click Use this folder.' })),
+          folder ? h('p', { className: 'mb-t2' }, 'Backups go to ', h('span', { className: 'mb-mono' }, folder), info && info.total_bytes ? ' · ' + A.bytes(info.free_bytes) + ' free of ' + A.bytes(info.total_bytes, 1) : '')
+            : h('p', { className: 'mb-hint' }, 'Open a folder, or name a new one: backups cannot go to the top of the disk.')));
   }
 
   /* Formatting needs the serial and size typed back, as the hub requires. */

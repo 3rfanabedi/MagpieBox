@@ -114,6 +114,8 @@ pub fn qr_note(disk: &Disk, site_name: &str) -> String {
             None => human_size(disk.size_bytes),
         }),
     );
+    // A user's own disk: where on it the backups are.
+    add("Backups in folder", disk.folder.clone());
     add("Site", Some(site_name.to_string()));
     add(
         "Registered",
@@ -329,6 +331,7 @@ mod tests {
             kind: "usb_disk".into(),
             smart_accepted: None,
             removed_at: None,
+            folder: None,
             location: None,
             enabled: true,
             settings: None,
