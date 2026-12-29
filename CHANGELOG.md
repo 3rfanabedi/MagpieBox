@@ -8,9 +8,10 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases before
 
 ## Unreleased
 
-- The installer ISO comes with each new 1.x version (1.3.0, 1.4.0, …),
-  no longer with every fix release; a new machine installs from the last
-  ISO and upgrades.
+## [1.2.5] - 2026-12-29
+
+Use a folder on your own USB disk instead of erasing it, and dialogs that
+close by themselves. Agents and linked hubs need no upgrade.
 
 - **A folder on your own USB disk.** A disk you already use for your own
   files no longer has to be erased: on its page, *Keep my files, use a
@@ -21,7 +22,6 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases before
   between jobs. *Use the whole disk* (format it for MagpieBox) is still
   there. New API: `GET /disks/{id}/partitions`, `POST /disks/{id}/folders`
   and `POST /disks/{id}/use-folder`.
-
 - Dialogs close by themselves once they have saved (adding a database
   server, a hypervisor, a schedule, a policy, a channel, a user…); until
   now they stayed open until Cancel. *Add an agent* stays open to show its
@@ -30,6 +30,15 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases before
   dialogs are wider), always fit the window with their buttons visible
   (also on a phone), and fields side by side line up even when a label
   takes two lines. Narrow dialogs stack their fields in one column.
+- The installer ISO comes with each new 1.x version (1.3.0, 1.4.0, …),
+  no longer with every fix release; a new machine installs from the last
+  ISO and upgrades.
+
+#### Upgrading
+
+- Agents need upgrading: no. Agents from 1.2.4 keep working.
+- Linked hubs: hubs on 1.2.4 keep working with this one.
+- Rollback possible: yes (sudo mbctl upgrade --rollback), but this release changes the database (the folder of a disk): a rollback puts back the copy taken before the upgrade, so changes made after the upgrade are lost. If you added `user_disk_idle_secs` to `hub.toml`, remove it before rolling back: 1.2.4 does not know it.
 
 ## [1.2.4] - 2026-12-28
 

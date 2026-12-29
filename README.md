@@ -6,7 +6,7 @@
 
 <p align="center">
 <a href="SECURITY-ASSURANCE.md"><img src="docs/security/assets/badge.svg" alt="security assessment"></a>
-&nbsp;Version 1.2.4 · Free and open source (AGPL-3.0) · Debian 13 / Ubuntu 24.04 · amd64 (arm64 from source)
+&nbsp;Version 1.2.5 · Free and open source (AGPL-3.0) · Debian 13 / Ubuntu 24.04 · amd64 (arm64 from source)
 </p>
 
 <p align="center">
@@ -139,7 +139,23 @@ first backup job.
 Prefer a dedicated box? Use the **installer ISO**: write it to a USB
 stick, boot, answer a few questions, done.
 
-Upgrading later is one command: `sudo mbctl upgrade`.
+<p align="center">
+<a href="https://github.com/3rfanabedi/MagpieBox/releases/download/v1.2.4/magpiebox-1.2.4-amd64.iso"><b>Download the installer ISO (1.2.4, amd64)</b></a> ·
+<a href="https://github.com/3rfanabedi/MagpieBox/releases/download/v1.2.4/SHA256SUMS">SHA256SUMS</a> ·
+<a href="https://github.com/3rfanabedi/MagpieBox/releases/download/v1.2.4/SHA256SUMS.sig">signature</a> ·
+<a href="https://github.com/3rfanabedi/MagpieBox/releases">all releases</a>
+</p>
+
+A new ISO comes with each new version (1.3.0, 1.4.0, …). Every change in
+between is published at once as a small update (1.2.5, 1.2.6, …, each
+explained in the [changelog](CHANGELOG.md)) without an ISO: a hub installed
+from the ISO gets them as updates. The hub checks GitHub once a day and
+says on its Overview when a new version is available (details in
+*Settings › Updates*); upgrade with one command on the hub:
+
+```sh
+sudo mbctl upgrade
+```
 Full guide: [docs/guide/install.md](docs/guide/install.md).
 
 ## Security you can check
@@ -153,7 +169,7 @@ Security Top 10, NIST SP 800-115 and the CIS Debian benchmark. Version
 finding (one informational item stayed open; it is fixed in 1.2.3). It took work to get there:
 1.2.0 passed 94; its 10 findings (2 high) were fixed in 1.2.1, the 1.2.1
 re-test found 4 more and reopened one; all were fixed in 1.2.2 and every fix
-was tested again live. 1.2.3 and 1.2.4 add the features listed in the
+was tested again live. 1.2.3 to 1.2.5 add the features listed in the
 [changelog](CHANGELOG.md); they are covered by the automated tests, and
 the next re-test will include them.
 Every finding is published, with its fix.

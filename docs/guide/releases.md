@@ -19,6 +19,14 @@ and is built into the hub, `mbctl`, the agents and `install.sh`.
   **release** environment, which only the maintainer can approve. A
   release is never published unsigned.
 
+## Which version
+
+Every change is released, so every hub can upgrade to it: each one gets
+the next small version (1.2.4 → 1.2.5 → 1.2.6) with its explanation in
+the changelog. A new 1.x version (1.3.0, 1.4.0) is for a bigger step and
+is the only kind that brings a new installer ISO; before tagging it,
+point the README's *Download the installer ISO* link at it (CI checks).
+
 ## Making a release
 
 1. Raise `version` in `Cargo.toml` (all crates follow it), run the checks
@@ -34,7 +42,8 @@ and is built into the hub, `mbctl`, the agents and `install.sh`.
 
 3. The **Release** workflow starts by itself. It refuses dependencies with
    known advisories, builds the Linux hub, `mbctl` and agents (amd64 and
-   arm64), the Windows agent and the installer ISO, then waits for your
+   arm64), the Windows agent and, for an X.Y.0 version, the installer
+   ISO, then waits for your
    approval of the **release** environment. Once approved it signs
    `SHA256SUMS` and publishes the GitHub release, with that version's
    section of the changelog as its notes.

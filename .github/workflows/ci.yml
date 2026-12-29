@@ -144,6 +144,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: sudo apt-get update && sudo apt-get install -y shellcheck
       - run: shellcheck packaging/install.sh scripts/build-release.sh packaging/iso/build-iso.sh packaging/iso/firstboot.sh packaging/snmp/magpiebox-snmp.sh
+      # A 1.x.0 version brings a new ISO: the README's download link must
+      # point at it before it is released.
+      - name: README links the ISO of a new 1.x version
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          case "$v" in
+            *.*.0)
+              grep -q "releases/download/v$v/magpiebox-$v-amd64.iso" README.md \
+                || { echo "::error::$v gets an ISO: point the README's ISO link at v$v"; exit 1; } ;;
+            *) echo "$v: a small update, no ISO" ;;
+          esac
 
   deny:
     name: cargo-deny (licences, advisories, sources)
