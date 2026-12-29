@@ -1174,9 +1174,10 @@ async fn ensure_repo(
         .db
         .call(move |c| Ok(store::repo_for(c, &sid, &did)?))
         .await?;
-    let rel = existing
-        .as_ref()
-        .map_or_else(|| at.repo_rel_path(&source.id), |r| r.rel_path.clone());
+    let rel = existing.as_ref().map_or_else(
+        || at.repo_rel_path_in(&source.id, source.folder_on(destination_id)),
+        |r| r.rel_path.clone(),
+    );
     let restic_repo = at.repo(base, &rel);
     let present = repo_present(ctx, destination_id, at, &restic_repo).await?;
     // A repository with no backup recorded (its disk was erased by the

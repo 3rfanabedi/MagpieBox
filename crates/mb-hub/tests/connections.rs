@@ -2263,3 +2263,88 @@ async fn agent_upgrade_status_and_refusals() {
     assert_eq!(s, StatusCode::NOT_FOUND);
     agent.stop().await;
 }
+
+/// A backup job chooses the folder its backups go to on a storage
+/// (owner 2026-12-29): listed below the storage's own folder, made by the
+/// first backup, and kept for the backups already there when changed.
+#[tokio::test]
+async fn a_job_keeps_its_backups_in_the_folder_it_chose() {
+    let Some(restic) = restic_binary() else {
+        return;
+    };
+    let hub = start(restic, None).await;
+    let place = hub.root.join("nas");
+    std::fs::create_dir_all(place.join("Backups/old")).unwrap();
+    std::fs::create_dir_all(place.join("Photos")).unwrap();
+    let dest = hub
+        .connection("nas", json!({ "kind": "local_path", "path": place }), None)
+        .await;
+
+    // The folders inside the storage, from its own folder down.
+    let (s, r) = hub
+        .post(&format!("/api/v1/destinations/{dest}/folders"), json!({}))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["folders"], json!(["Backups", "Photos"]), "{r}");
+    let (_, r) = hub
+        .post(
+            &format!("/api/v1/destinations/{dest}/folders"),
+            json!({ "path": "Backups/hub" }),
+        )
+        .await;
+    assert_eq!(r["exists"], false, "a new folder: {r}");
+    let (s, _) = hub
+        .post(
+            &format!("/api/v1/destinations/{dest}/folders"),
+            json!({ "path": "../etc" }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    let src = hub.root.join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("data.bin"), noise(50_000, 9)).unwrap();
+    let mut folders = serde_json::Map::new();
+    folders.insert(dest.clone(), json!("/Backups/hub/"));
+    let (_, pol) = hub
+        .post(
+            "/api/v1/policies",
+            json!({ "name": "p", "keep_last": 1, "guard_keep_newest": 1, "guard_min_age_days": 0 }),
+        )
+        .await;
+    let bad = json!({ "name": "x", "paths": [src], "policy_id": pol["id"], "dest_folders": { dest.clone(): "a/../b" } });
+    let (s, _) = hub.post("/api/v1/backup-jobs", bad).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, job) = hub
+        .post(
+            "/api/v1/backup-jobs",
+            json!({ "name": "docs", "paths": [src], "policy_id": pol["id"], "dest_folders": folders }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{job}");
+    assert_eq!(
+        job["dest_folders"][&dest], "Backups/hub",
+        "normalised: {job}"
+    );
+    let id = job["id"].as_str().unwrap().to_string();
+    round_trip(&hub, &id, &src, &dest, "folder").await;
+    assert!(
+        place
+            .join(format!("Backups/hub/magpiebox/repos/{id}/config"))
+            .exists()
+    );
+
+    // Another folder later: the backups already there stay where they are.
+    let mut body = job.clone();
+    for k in ["id", "kind", "created_at", "updated_at"] {
+        body.as_object_mut().unwrap().remove(k);
+    }
+    body["dest_folders"] = json!({ dest.clone(): "Elsewhere" });
+    let at = format!("/api/v1/backup-jobs/{id}");
+    let (s, r) = hub.call(reqwest::Method::PUT, &at, body).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let j = hub.backup(&id, &dest).await;
+    assert_eq!(j["job"]["state"], "succeeded", "{j}");
+    assert!(!place.join("Elsewhere").exists());
+    hub.stop().await;
+}

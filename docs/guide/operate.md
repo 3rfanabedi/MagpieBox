@@ -38,6 +38,15 @@ something:
    **Verification › Copies** (every job's copies, and which ones do not
    count and why).
 
+**The calendar** (*Schedules & policies › Calendar*) works like any
+calendar: a month or a week, with ‹ › to move back and forward and *Today*
+to come back. Past days show the backups that ran, one line per job,
+coloured by how they ended (green succeeded, amber partial or missed, red
+failed, blue running or waiting); today and later show the runs the
+schedules plan (dashed). Click a day for everything on it, with a link to
+each run. Days are in the hub's time zone. On a phone, a month shows
+coloured dots and a week becomes a list.
+
 ## Disks
 
 - **New disk**: allow its port or enclosure once (Devices), plug it in,
@@ -206,6 +215,16 @@ backup reads:
   not show. Slower; more disk and network reads.
 - *Full every N days*: full when the last full backup to that place is N
   days old, incremental in between. The first backup to each place is full.
+
+**The folder on the storage** (*Store on*): under each online storage you
+tick, *Folder* says where on it this job keeps its backups, the top of the
+storage by default. *Choose a folder…* lists the folders inside it (below
+the folder the storage itself uses) and can name a new one, made with the
+first backup. The backups go to `<folder>/magpiebox/repos/<job>`. Not for
+USB disks, rest-servers and linked hubs, which keep their own layout. Once a
+job has backups on a storage, they stay in their folder: the line says
+where, and a different folder applies only to storage the job has not used
+yet.
 
 **Changing where a job stores its backups** (edit the job, *Store on*):
 backups already on the storage you take away are not moved and not

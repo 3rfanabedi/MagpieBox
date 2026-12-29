@@ -79,6 +79,16 @@ impl Located {
         )
     }
 
+    /// Where a new repository for `source_id` goes when the job chose
+    /// `folder` on this storage ("" or a kind without folders: as above).
+    pub fn repo_rel_path_in(&self, source_id: &str, folder: &str) -> String {
+        let base = self.repo_rel_path(source_id);
+        match &self.spec {
+            Some(s) if !folder.is_empty() && s.has_folders() => format!("{folder}/{base}"),
+            _ => base,
+        }
+    }
+
     /// rest-server `--append-only`: never forget or prune here.
     pub fn append_only(&self) -> bool {
         self.spec.as_ref().is_some_and(Spec::append_only)
@@ -1009,6 +1019,46 @@ pub struct Folders {
     /// False: the folder is not there yet (the first backup makes it).
     pub exists: bool,
     pub folders: Vec<String>,
+}
+
+/// A backup job's folder picker: sub-folders of `path` inside saved
+/// storage (below the folder that storage uses).
+pub async fn browse_saved(
+    state: &Arc<AppState>,
+    caller: &Caller,
+    id: &str,
+    path: &str,
+) -> HubResult<Folders> {
+    caller.require(Permission::ManageSources)?;
+    let (_, spec) = online(state, id).await?;
+    if !spec.has_folders() {
+        return Err(HubError::BadRequest(format!(
+            "{} keeps its own folders: there is nothing to choose",
+            spec.kind()
+        )));
+    }
+    let path = crate::backup::store::check_job_folder(path)?;
+    let (top, base) = storage::rooted(&spec);
+    let secret = storage::load_secret(state, id).await?;
+    let full = [base.as_str(), path.as_str()]
+        .iter()
+        .filter(|p| !p.is_empty())
+        .copied()
+        .collect::<Vec<_>>()
+        .join("/");
+    match storage::list_folders(state, &top, secret.as_ref().map(|s| s.as_str()), &full).await {
+        Ok(folders) => Ok(Folders {
+            path,
+            exists: true,
+            folders,
+        }),
+        Err(HubError::NotFound) => Ok(Folders {
+            path,
+            exists: false,
+            folders: Vec::new(),
+        }),
+        Err(e) => Err(e),
+    }
 }
 
 /// The folder picker: sub-folders of `path` on a cloud drive being added.

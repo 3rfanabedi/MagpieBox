@@ -2,6 +2,7 @@
 //! verifications, jobs and job logs. Plain synchronous functions on a
 //! connection; callers wrap them in `state.write` / `db.call`.
 
+use std::collections::BTreeMap;
 use std::path::{Component, Path};
 
 use mb_core::{
@@ -274,6 +275,40 @@ pub struct SourceRow {
     pub hooks: Option<Hooks>,
     /// How much each backup reads again.
     pub backup_type: BackupType,
+    /// The folder its backups go to on each online storage (relative to
+    /// that storage's folder); a storage not named: its top.
+    pub dest_folders: BTreeMap<String, String>,
+}
+
+impl SourceRow {
+    /// The folder chosen on this destination, "" for its top.
+    pub fn folder_on(&self, destination_id: &str) -> &str {
+        self.dest_folders
+            .get(destination_id)
+            .map_or("", String::as_str)
+    }
+}
+
+/// A job's folder on a storage: plain relative path, at most 8 levels.
+pub fn check_job_folder(v: &str) -> HubResult<String> {
+    let v = v.trim().trim_matches('/');
+    let parts: Vec<&str> = v.split('/').filter(|p| !p.is_empty()).collect();
+    if v.len() > 512
+        || parts.len() > 8
+        || parts.iter().any(|p| {
+            *p == "."
+                || *p == ".."
+                || p.len() > 120
+                || p.starts_with('-')
+                || p.chars()
+                    .any(|c| c.is_control() || "\\:*?\"<>|'".contains(c))
+        })
+    {
+        return Err(HubError::BadRequest(format!(
+            "folder {v:?}: a plain path inside the storage such as Backups/hub"
+        )));
+    }
+    Ok(parts.join("/"))
 }
 
 /// How much each backup reads. restic stores only what changed either way,
@@ -364,6 +399,30 @@ pub struct SourceInput {
     /// Unset: incremental for a new job, unchanged for an edit.
     #[serde(default)]
     pub backup_type: Option<BackupType>,
+    /// Unset: none for a new job, unchanged for an edit.
+    #[serde(default)]
+    pub dest_folders: Option<BTreeMap<String, String>>,
+}
+
+/// Checked folders, without the empty ones (the top).
+fn check_folders(m: &BTreeMap<String, String>) -> HubResult<BTreeMap<String, String>> {
+    if m.len() > 32 {
+        return Err(HubError::BadRequest("dest_folders: at most 32".into()));
+    }
+    let mut out = BTreeMap::new();
+    for (k, v) in m {
+        if k.is_empty() || k.len() > 64 || !k.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        {
+            return Err(HubError::BadRequest(
+                "dest_folders: not a storage id".into(),
+            ));
+        }
+        let f = check_job_folder(v)?;
+        if !f.is_empty() {
+            out.insert(k.clone(), f);
+        }
+    }
+    Ok(out)
 }
 
 fn check_command(what: &str, argv: &[String]) -> HubResult<()> {
@@ -633,7 +692,8 @@ impl SourceInput {
 }
 
 const SOURCE_COLS: &str = "id, name, kind, paths, excludes, one_file_system, policy_id, enabled, \
-                           created_at, updated_at, storage_id, agent_id, producer, hooks, backup_type";
+                           created_at, updated_at, storage_id, agent_id, producer, hooks, backup_type, \
+                           dest_folders";
 
 fn source_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SourceRow> {
     Ok(SourceRow {
@@ -659,6 +719,7 @@ fn source_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SourceRow> {
             .get::<_, Option<String>>(14)?
             .and_then(|j| serde_json::from_str(&j).ok())
             .unwrap_or_default(),
+        dest_folders: serde_json::from_str(&r.get::<_, String>(15)?).unwrap_or_default(),
     })
 }
 
@@ -816,9 +877,10 @@ pub fn insert_source(c: &Connection, id: &str, input: &SourceInput) -> HubResult
     let storage = require_storage(c, input)?;
     let (agent, producer, hooks) = agent_columns(c, input)?;
     let kind = input.backup_type.unwrap_or_default().validated()?;
+    let folders = check_folders(&input.dest_folders.clone().unwrap_or_default())?;
     let now = util::now_str();
     c.execute(
-        &format!("INSERT INTO sources ({SOURCE_COLS}) VALUES (?1, ?2, 'fs_paths', ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9, ?10, ?11, ?12, ?13)"),
+        &format!("INSERT INTO sources ({SOURCE_COLS}) VALUES (?1, ?2, 'fs_paths', ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"),
         params![
             id,
             name,
@@ -832,7 +894,8 @@ pub fn insert_source(c: &Connection, id: &str, input: &SourceInput) -> HubResult
             agent,
             producer,
             hooks,
-            serde_json::to_string(&kind).unwrap_or_default()
+            serde_json::to_string(&kind).unwrap_or_default(),
+            serde_json::to_string(&folders).unwrap_or_default()
         ],
     )
     .map_err(|e| conflict_on_unique(e, "a source with this name"))?;
@@ -846,10 +909,12 @@ pub fn update_source(c: &Connection, id: &str, input: &SourceInput) -> HubResult
     let (agent, producer, hooks) = agent_columns(c, input)?;
     let old = source(c, id)?.ok_or(HubError::NotFound)?;
     let kind = input.backup_type.unwrap_or(old.backup_type).validated()?;
+    let folders = check_folders(input.dest_folders.as_ref().unwrap_or(&old.dest_folders))?;
     c.execute(
         "UPDATE sources SET name = ?2, paths = ?3, excludes = ?4, one_file_system = ?5,
              policy_id = ?6, enabled = ?7, updated_at = ?8, storage_id = ?9,
-             agent_id = ?10, producer = ?11, hooks = ?12, backup_type = ?13 WHERE id = ?1",
+             agent_id = ?10, producer = ?11, hooks = ?12, backup_type = ?13,
+             dest_folders = ?14 WHERE id = ?1",
         params![
             id,
             name,
@@ -863,7 +928,8 @@ pub fn update_source(c: &Connection, id: &str, input: &SourceInput) -> HubResult
             agent,
             producer,
             hooks,
-            serde_json::to_string(&kind).unwrap_or_default()
+            serde_json::to_string(&kind).unwrap_or_default(),
+            serde_json::to_string(&folders).unwrap_or_default()
         ],
     )
     .map_err(|e| conflict_on_unique(e, "a source with this name"))?;
@@ -1603,6 +1669,19 @@ pub fn jobs(c: &Connection, f: &JobFilter) -> rusqlite::Result<Vec<JobRow>> {
         ],
         job_row,
     )?;
+    rows.collect()
+}
+
+/// Backup runs that started (or were due, or made) in `[from, to)`, RFC 3339
+/// UTC bounds, oldest first; at most 5000. For the calendar.
+pub fn backups_between(c: &Connection, from: &str, to: &str) -> rusqlite::Result<Vec<JobRow>> {
+    let mut st = c.prepare(&format!(
+        "SELECT {JOB_COLS} FROM jobs WHERE kind = 'backup'
+           AND COALESCE(started_at, due_at, created_at) >= ?1
+           AND COALESCE(started_at, due_at, created_at) < ?2
+         ORDER BY COALESCE(started_at, due_at, created_at), id LIMIT 5000"
+    ))?;
+    let rows = st.query_map(params![from, to], job_row)?;
     rows.collect()
 }
 

@@ -62,6 +62,24 @@ pub async fn api_delete(
 }
 
 #[derive(Debug, Deserialize)]
+pub struct CalendarQuery {
+    /// First day, `YYYY-MM-DD` in the site time zone.
+    pub from: String,
+    pub days: Option<i64>,
+}
+
+/// Backups that ran and runs still planned, day by day.
+pub async fn api_calendar(
+    State(state): State<Arc<AppState>>,
+    ApiAuth(_p): ApiAuth,
+    Query(q): Query<CalendarQuery>,
+) -> HubResult<Json<scheduler::Calendar>> {
+    Ok(Json(
+        scheduler::calendar(&state, &q.from, q.days.unwrap_or(7)).await?,
+    ))
+}
+
+#[derive(Debug, Deserialize)]
 pub struct PreviewQuery {
     pub cron: String,
     pub n: Option<usize>,

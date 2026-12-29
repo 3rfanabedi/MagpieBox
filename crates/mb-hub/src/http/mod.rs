@@ -122,6 +122,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/destinations/test", post(destinations::api_test_new))
         .route("/destinations/browse", post(destinations::api_browse_new))
         .route(
+            "/destinations/{id}/folders",
+            post(destinations::api_browse_saved),
+        )
+        .route(
             "/destinations/{id}",
             get(destinations::api_get)
                 .put(destinations::api_update)
@@ -148,6 +152,7 @@ pub fn router(state: Arc<AppState>) -> Router {
             put(schedules::api_update).delete(schedules::api_delete),
         )
         .route("/schedules/preview", get(schedules::api_preview))
+        .route("/schedules/calendar", get(schedules::api_calendar))
         .route("/plug-requests", get(schedules::api_plug_requests))
         .route("/plan/dry-run", get(schedules::api_dry_run))
         .route("/plan/forecast", get(schedules::api_forecast))

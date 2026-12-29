@@ -271,6 +271,7 @@
     M().KEEP.forEach(function (k) { v[k[0]] = k[0] === 'keep_daily' ? 7 : k[0] === 'keep_weekly' ? 4 : k[0] === 'keep_monthly' ? 6 : 0; });
     if (sched) Object.assign(v, fromCron(sched.cron));
     if (sched && sched.targets && sched.targets.destinations) sched.targets.destinations.forEach(function (id) { v['t_' + id] = true; });
+    Object.keys((job && job.dest_folders) || {}).forEach(function (id) { v['f_' + id] = job.dest_folders[id]; });
     if (gs) { gs.include.forEach(function (id) { v['g_' + id] = true; }); gs.exclude.forEach(function (id) { v['x_' + id] = true; }); }
     if (ds) { ds.include.forEach(function (n) { v['d_' + n] = true; }); ds.exclude.forEach(function (n) { v['dx_' + n] = true; }); }
     return v;
@@ -300,11 +301,29 @@
   }
   var BT_OPTIONS = [['incremental', 'Incremental: read only changed files (default)'], ['full', 'Full: read every file, every time'], ['full_every', 'Full every few days, incremental in between']];
   function BT_WORD(v) { return v.bt === 'full' ? 'full' : v.bt === 'full_every' ? 'full every ' + num(v.bt_days, 7) + ' days' : 'incremental'; }
+  /* Storage whose folder a job can choose: online, not a rest-server or a
+     linked hub (they keep their own layout). */
+  function hasFolders(d) { return d.class === 'online' && d.kind !== 'rest' && d.kind !== 'peer'; }
+
+  /* Choose the folder a job's backups go to inside saved storage. */
+  function JobFolderDialog(p) {
+    var ps = R.useState(p.start), path = ps[0], setPath = ps[1];
+    function list(rel) { return post('/destinations/' + p.d.id + '/folders', { path: rel }); }
+    return h(A.Dialog, { title: 'Folder on ' + A.destName(p.d), icon: 'folder', width: 620, onClose: p.onClose,
+      description: 'Where this job keeps its backups on ' + A.destName(p.d) + ' (' + A.kindLabel(p.d) + '). The top is the folder the storage itself uses.',
+      footer: h(F, null, h(MB.Button, { onClick: p.onClose }, 'Cancel'),
+        h(MB.Button, { variant: 'primary', icon: 'check', onClick: function () { p.onUse(path); } }, path ? 'Use this folder' : 'Use the top')) },
+      h(M().FolderPicker, { list: list, path: path, onPath: setPath, rootIcon: 'cloud', rootLabel: A.destName(p.d),
+        newNote: 'It does not exist yet: MagpieBox makes it with the first backup.' }),
+      h('div', { className: 'app-picker-chosen' }, 'Backups go to: ', h('b', { className: 'mb-mono' }, (path ? path + '/' : '') + 'magpiebox/repos/…')));
+  }
+
   function JobWizard(p) {
     var core = p.core, job = p.job, sched = p.schedule;
     var pol = A.useLoad(['/policies']);
     var form = A.useForm(initial(job, sched, p.preset)), v = form.v;
     var st = R.useState(job ? 6 : p.preset ? 1 : 0), step = st[0], setStep = st[1], act = A.useAction(), plat = R.useRef(null);
+    var pk = R.useState(null), picking = pk[0], setPicking = pk[1];
     var sources = core.data['/sources'] || [], src = sources.filter(function (s) { return keyOf(s) === v.source; })[0] || null;
     var agents = A.index(core.data['/agents']), hvs = A.index(core.data['/hypervisors']), dbs = A.index(core.data['/databases']);
     var dests = (core.data['/destinations'] || []).filter(function (d) { return d.state !== 'retired' && d.state !== 'new' && d.state !== 'unknown_foreign' && (d.class !== 'online' || d.use_store !== false); });
@@ -363,8 +382,28 @@
         name: v.name.trim(), paths: files ? (src.kind === 'storage' && v.whole ? [] : paths) : [], excludes: files ? A.lines(v.excludes) : [],
         one_file_system: !!v.one_file_system, policy_id: v.keep === 'preset' ? v.policy_id : '', enabled: !!v.enabled,
         storage_id: src.kind === 'storage' ? src.id : null, agent_id: agentId, producer: producer, hooks: hooks,
-        backup_type: typed() ? (v.bt === 'full_every' ? { kind: 'full_every', days: num(v.bt_days, 7) } : { kind: v.bt }) : { kind: 'incremental' }
+        backup_type: typed() ? (v.bt === 'full_every' ? { kind: 'full_every', days: num(v.bt_days, 7) } : { kind: v.bt }) : { kind: 'incremental' },
+        dest_folders: folders()
       };
+    }
+    /* The folder chosen on each picked storage ("" or none: its top). */
+    function folders() {
+      var o = {};
+      if (v.target === 'pick') targets.forEach(function (d) { if (hasFolders(d) && v['f_' + d.id]) o[d.id] = v['f_' + d.id]; });
+      return o;
+    }
+    /* Where this job's backups already are on a storage, if anywhere. */
+    function repoOn(d) { return job ? (core.data['/repositories'] || []).filter(function (r) { return r.source_id === job.id && r.destination_id === d.id; })[0] : null; }
+    function folderLine(d) {
+      if (!hasFolders(d)) return null;
+      var r = repoOn(d), f = v['f_' + d.id] || '';
+      if (r) {
+        var at = r.rel_path.replace(/\/?magpiebox\/repos\/[^/]+$/, '');
+        return h('div', { className: 'app-job-folder' }, h(MB.Icon, { name: 'folder', size: 13 }), h('span', null, 'Backups are in ', h('b', { className: 'mb-mono' }, at || 'the top'), h('span', { className: 'mb-t3' }, ' (they stay there)')));
+      }
+      return h('div', { className: 'app-job-folder' }, h(MB.Icon, { name: 'folder', size: 13 }), h('span', null, 'Folder: ', h('b', { className: 'mb-mono' }, f || 'the top')),
+        h(MB.Button, { size: 'sm', variant: 'ghost', onClick: function () { setPicking(d); } }, 'Choose a folder…'),
+        f ? h(MB.Button, { size: 'sm', variant: 'ghost', onClick: function () { form.put('f_' + d.id, ''); } }, 'Use the top') : null);
     }
     /* Jobs that read files (folders, storage, VM disks) have a backup
        type; database dumps and command output are whole every time. */
@@ -465,17 +504,19 @@
               h(A.Field, { label: 'Time limit per command (seconds; default 600)', type: 'number', bind: form.bind('hook_timeout') })) : null,
             h(A.Check, { label: 'Enabled', hint: 'A disabled job keeps its settings and backups but does not run.', bind: form.check('enabled') }));
         } },
-      { title: 'Store on', summary: v.target === 'any' ? 'any shelf disk' : targets.map(A.destName).join(', ') || null, ready: whereReady && storageAck, why: !storageAck ? 'Confirm the change of storage' : v.target === 'any' ? 'No USB disk is registered: choose “This storage”' : 'Choose at least one storage location',
+      { title: 'Store on', summary: v.target === 'any' ? 'any shelf disk' : targets.map(function (d) { var f = folders()[d.id]; return A.destName(d) + (f ? ' › ' + f : ''); }).join(', ') || null, ready: whereReady && storageAck, why: !storageAck ? 'Confirm the change of storage' : v.target === 'any' ? 'No USB disk is registered: choose “This storage”' : 'Choose at least one storage location',
         help: 'Shelf disks are USB disks kept offline: the planner picks one, asks you to plug it in, and rotates them. Online storage (NAS, cloud) is always there. Choose several for more copies.',
         render: function () {
           return h(F, null,
             h(A.Field, { label: 'Store the backups on', bind: form.bind('target'), options: [['any', 'Any shelf disk (the planner picks one and asks for it)'], ['pick', 'This storage']] }),
             v.target === 'any' && !shelf ? h(MB.Alert, { tone: 'warning', title: 'No USB disk is registered yet' }, 'A job for “any shelf disk” has nowhere to go until one is. Choose “This storage” to use storage you already added, or register a USB disk under Disks & storage first.') : null,
             v.target === 'pick' ? (dests.length ? h('div', { className: 'app-form' }, dests.map(function (d) {
-              return h(A.Check, { key: d.id, label: A.destName(d), hint: (d.class === 'online' ? A.kindLabel(d) + ' · online' : 'USB disk · ' + A.bytes(d.size_bytes)) + (d.use_from && d.class === 'online' ? ' · also a source (a reminder: its backups are left out when it is backed up)' : ''), bind: form.check('t_' + d.id) });
+              return h(F, { key: d.id }, h(A.Check, { label: A.destName(d), hint: (d.class === 'online' ? A.kindLabel(d) + ' · online' : 'USB disk · ' + A.bytes(d.size_bytes)) + (d.use_from && d.class === 'online' ? ' · also a source (a reminder: its backups are left out when it is backed up)' : ''), bind: form.check('t_' + d.id) }),
+                v['t_' + d.id] ? folderLine(d) : null);
             }))
               : h(MB.Alert, { tone: 'info', title: 'No storage yet' }, h('a', { href: '#storage-new' }, 'Add storage'), ' or plug in a USB disk.')) : null,
-            storageChange());
+            storageChange(),
+            picking ? h(JobFolderDialog, { d: picking, start: v['f_' + picking.id] || '', onUse: function (f) { form.put('f_' + picking.id, f); setPicking(null); }, onClose: function () { setPicking(null); } }) : null);
         } },
       { title: 'When', summary: whenText(v), ready: v.every === 'none' || (!!cron && cron.indexOf('?') < 0),
         why: 'Fix the time first',

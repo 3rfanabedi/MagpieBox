@@ -328,7 +328,7 @@ async fn pages_open_and_the_plug_in_assistant_follows_a_disk() {
         ("storage-new", "Kind of storage"),
         ("jobs", "Backup jobs"),
         ("job-new", "What to back up"),
-        ("schedules", "Next 14 days"),
+        ("schedules", "past backups and planned runs"),
         ("verification", "Verification"),
         ("catalogue", "Snapshots"),
         ("sites", "This hub"),
@@ -364,13 +364,98 @@ async fn pages_open_and_the_plug_in_assistant_follows_a_disk() {
             { "wait_for": "You and this hub" },
             { "absent": "This page does not exist" },
             { "click": "Schedules & policies" },
-            { "wait_for": "Next 14 days" },
+            { "wait_for": "past backups and planned runs" },
             { "check": true },
         ]),
         390,
         async |_| {},
     )
     .await;
+
+    // The calendar moves like any calendar: a month back and forward, back
+    // to today, a week; a day opens its details.
+    const MONTHS: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    let today = jiff::Zoned::now().date();
+    let this = format!("{} {}", MONTHS[today.month() as usize - 1], today.year());
+    let next = today
+        .first_of_month()
+        .checked_add(jiff::Span::new().months(1))
+        .unwrap();
+    let next = format!("{} {}", MONTHS[next.month() as usize - 1], next.year());
+    // A nightly schedule (planned runs) and some past runs that ended
+    // differently (their colours).
+    let (s, sc) = hub
+        .post(
+            "/api/v1/schedules",
+            json!({ "name": "nightly", "source_id": jid, "cron": "0 2 * * *",
+                    "window_hours": 6, "targets": { "any": "removable" } }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{sc}");
+    {
+        let db = rusqlite::Connection::open(hub._dir.path().join("data/hub.db")).unwrap();
+        for (i, (ago, state)) in [
+            (1, "succeeded"),
+            (2, "failed"),
+            (3, "partial"),
+            (4, "missed"),
+            (5, "succeeded"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let at =
+                (jiff::Timestamp::now() - jiff::SignedDuration::from_hours(24 * ago)).to_string();
+            db.execute(
+                "INSERT INTO jobs (id, kind, state, source_id, requested_by, created_at, started_at, finished_at)
+                 VALUES (?1, 'backup', ?2, ?3, 'schedule', ?4, ?4, ?4)",
+                rusqlite::params![format!("cal-{i}"), state, jid, at],
+            )
+            .unwrap();
+        }
+    }
+    let tap = |label: &str| json!({ "js": format!("document.querySelector('button[aria-label=\"{label}\"]').click()") });
+    for width in [1280, 390] {
+        hub.browse(
+            json!([
+                { "go": "schedules/calendar" },
+                { "wait_for": "Partial or missed" },
+                { "wait_for": this },
+                tap("Next month"),
+                { "wait_for": next },
+                { "click": "Today" },
+                { "wait_for": this },
+                { "shot": format!("calendar-month-{width}") },
+                { "js": "[...document.querySelectorAll('.app-cal2-day.is-past button')].pop().click()" },
+                { "wait_for": "1 ran · 0 planned" },
+                { "wait_for": "Open" },
+                { "shot": format!("calendar-day-{width}") },
+                { "check": true },
+                { "click": "Week" },
+                tap("Previous week"),
+                tap("Next week"),
+                { "wait_for": "Today" },
+                { "shot": format!("calendar-week-{width}") },
+                { "check": true },
+            ]),
+            width,
+            async |_| {},
+        )
+        .await;
+    }
 
     // Add storage (Disks & storage): the details are tested before they
     // are saved: a wrong folder says "Not connected" and the form stays to
@@ -458,7 +543,9 @@ async fn pages_open_and_the_plug_in_assistant_follows_a_disk() {
     )
     .await;
 
-    // The job wizard on to "Store on": the storage added above is offered.
+    // The job wizard on to "Store on": the storage added above is offered,
+    // and the folder the job keeps its backups in is chosen inside it.
+    std::fs::create_dir_all(place.join("Backups")).unwrap();
     hub.browse(
         json!([
             { "go": "job-new" },
@@ -472,6 +559,19 @@ async fn pages_open_and_the_plug_in_assistant_follows_a_disk() {
             { "set": ["Store the backups on", "pick"] },
             { "wait_for": "nas-two" },
             { "absent": "No storage yet" },
+            { "tick": "nas-two" },
+            { "wait_for": "Folder: the top" },
+            { "click": "Choose a folder" },
+            { "wait_for": "Folder on nas-two" },
+            { "click": "Backups" },
+            { "wait_for": "Backups go to: Backups/magpiebox/repos" },
+            { "check": true },
+            { "shot": "job-folder-picker" },
+            { "click": "Use this folder" },
+            { "absent": "Folder on nas-two" },
+            { "wait_for": "Folder: Backups" },
+            { "js": NEXT },
+            { "wait_for": "nas-two › Backups" },
             { "check": true },
         ]),
         1280,

@@ -180,6 +180,26 @@ pub async fn api_test_new(
     Ok(Json(destinations::test_new(&state, &p.caller, req).await?))
 }
 
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SavedBrowse {
+    #[serde(default)]
+    pub path: String,
+}
+
+/// `POST /api/v1/destinations/{id}/folders`: sub-folders of `path` inside
+/// saved storage, for a backup job's folder.
+pub async fn api_browse_saved(
+    State(state): State<Arc<AppState>>,
+    ApiAuth(p): ApiAuth,
+    Path(id): Path<String>,
+    Json(req): Json<SavedBrowse>,
+) -> HubResult<Json<Folders>> {
+    Ok(Json(
+        destinations::browse_saved(&state, &p.caller, &id, &req.path).await?,
+    ))
+}
+
 /// `POST /api/v1/destinations/browse`: sub-folders of `path` on a cloud
 /// drive being added, for the folder picker (nothing is saved).
 pub async fn api_browse_new(

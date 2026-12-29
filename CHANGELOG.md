@@ -8,6 +8,29 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases before
 
 ## Unreleased
 
+## [1.2.7] - 2026-12-29
+
+A real calendar, and a folder per backup job on its storage. Agents and
+linked hubs need no upgrade.
+
+- **Calendar** (Schedules & policies): a month or a week, moved back and
+  forward like any calendar, with *Today*. Past days show the backups that
+  ran, coloured by how they ended; today and later the runs the schedules
+  plan. A click on a day lists everything on it, with a link to each run.
+  On a phone, a month shows coloured dots and a week becomes a list. New
+  API: `GET /api/v1/schedules/calendar?from=YYYY-MM-DD&days=N` (up to 42).
+- **Folder on the storage** in the backup job wizard (*Store on*): choose
+  where on each online storage the job keeps its backups, the top by
+  default; the picker lists the folders inside the storage and can name a
+  new one. New API: `POST /api/v1/destinations/{id}/folders`; jobs have
+  `dest_folders`. Backups already on a storage stay in their folder.
+
+#### Upgrading
+
+- Agents need upgrading: no.
+- Linked hubs: hubs on 1.2.6 keep working with this one.
+- Rollback possible: yes (sudo mbctl upgrade --rollback), but this release changes the database (a backup job's folders): a rollback puts back the copy taken before the upgrade, so changes made after the upgrade are lost.
+
 ## [1.2.6] - 2026-12-29
 
 Choose the folder of any storage. Agents and linked hubs need no upgrade.

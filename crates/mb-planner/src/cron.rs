@@ -242,6 +242,24 @@ impl Cron {
         None
     }
 
+    /// Every run on one civil day in `tz`, in order (at most 1440).
+    pub fn on_day(&self, day: Date, tz: &TimeZone) -> Vec<Timestamp> {
+        if !self.day_matches(day) {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for h in (0..24).filter(|h| self.hours & (1 << h) != 0) {
+            for m in (0..60).filter(|m| self.minutes & (1u64 << m) != 0) {
+                if let Some(ts) = resolve(tz, day.at(h as i8, m as i8, 0, 0)) {
+                    out.push(ts);
+                }
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+
     /// The next `n` runs after `after`.
     pub fn upcoming(&self, after: Timestamp, tz: &TimeZone, n: usize) -> Vec<Timestamp> {
         let mut out = Vec::with_capacity(n);
@@ -542,5 +560,22 @@ mod tests {
             let again = c.next_after(n, &tz).unwrap();
             prop_assert!(again > n);
         }
+    }
+
+    #[test]
+    fn the_runs_of_one_day() {
+        let tz = TimeZone::UTC;
+        let c = Cron::parse("30 2,14 * * 1-5").unwrap();
+        let mon = jiff::civil::date(2026, 12, 28);
+        let runs: Vec<String> = c.on_day(mon, &tz).iter().map(|t| t.to_string()).collect();
+        assert_eq!(runs, ["2026-12-28T02:30:00Z", "2026-12-28T14:30:00Z"]);
+        assert!(
+            c.on_day(jiff::civil::date(2026, 12, 27), &tz).is_empty(),
+            "Sunday"
+        );
+        assert_eq!(
+            Cron::parse("* * * * *").unwrap().on_day(mon, &tz).len(),
+            1440
+        );
     }
 }

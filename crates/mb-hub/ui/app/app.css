@@ -179,17 +179,6 @@ body.app-kit-open { overflow: hidden; }
 @media (max-width: 700px) { .app-plug-big { font-size: 19px; } }
 
 /* Calendar (Schedules page): 7 days a row, one column on a phone. */
-.app-cal { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
-.app-cal-day { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 6px 8px; min-height: 92px; font-size: 12px; background: var(--surface); min-width: 0; }
-.app-cal-day.is-weekend { background: var(--surface-2); }
-.app-cal-day.is-today { border-color: var(--accent); }
-.app-cal-day ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 3px; }
-.app-cal-day li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.app-cal-day li svg { vertical-align: -2px; margin-left: 3px; color: var(--text-3); }
-.app-cal-date { margin-bottom: 2px; }
-.app-cal-req { display: block; margin-top: 2px; color: var(--warning); font-weight: 600; }
-@media (max-width: 900px) { .app-cal { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 520px) { .app-cal { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; } .app-cal-day { min-height: 0; padding: 6px; } .app-cal-day li { font-size: 11.5px; } }
 
 /* Shelf (Disks page): one tile per USB disk. */
 .app-shelf { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
@@ -448,3 +437,63 @@ a.app-tab.is-on { color: var(--accent-text); border-bottom-color: var(--accent);
 .app-choice-opt { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; padding: 10px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); }
 .app-choice-opt b { display: inline-flex; align-items: center; gap: 6px; }
 .app-choice-opt p { margin: 0; flex: 1; }
+
+/* Calendar: a month (6 weeks) or a week, moved back and forward. */
+.app-cal2-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.app-cal2-title { margin: 0 0 0 6px; font-size: 16px; font-weight: 650; }
+.app-seg { display: inline-flex; border: 1px solid var(--border-control); border-radius: var(--radius-md); overflow: hidden; }
+.app-seg button { border: 0; background: var(--surface); color: inherit; font: inherit; font-size: 13px; padding: 5px 12px; cursor: pointer; }
+.app-seg button + button { border-left: 1px solid var(--border-control); }
+.app-seg button.is-on { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+.app-cal2-wd { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; font-size: 11.5px; color: var(--text-3); text-transform: uppercase; letter-spacing: .04em; padding: 0 2px 4px; }
+.app-cal2-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.app-cal2-day { min-width: 0; }
+.app-cal2-btn { position: relative; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; width: 100%; height: 100%; min-height: 96px; text-align: left; font: inherit; font-size: 12px; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 5px 6px; cursor: pointer; }
+.app-cal2.is-week .app-cal2-btn { min-height: 220px; }
+.app-cal2-btn:hover { border-color: var(--border-control); }
+.app-cal2-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.app-cal2-day.is-weekend .app-cal2-btn { background: var(--surface-2); }
+.app-cal2-day.is-other .app-cal2-btn { opacity: .55; }
+.app-cal2-day.is-today .app-cal2-btn { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.app-cal2-day.is-sel .app-cal2-btn { background: var(--accent-soft); border-color: var(--accent); }
+.app-cal2-num { font-weight: 600; font-variant-numeric: tabular-nums; }
+.app-cal2-head { display: flex; align-items: baseline; gap: 6px; }
+.app-cal2.is-month .app-cal2-head { min-height: 17px; }
+.app-cal2-today { font-size: 10.5px; font-weight: 700; color: var(--accent-text); text-transform: uppercase; }
+.app-cal2-req { position: absolute; top: 5px; right: 6px; color: var(--warning); }
+.app-cal2-dots { display: none; gap: 3px; margin-top: 4px; }
+.app-cal2-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; }
+.app-cal2-chip { display: flex; align-items: center; gap: 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border-radius: 4px; padding: 1px 4px; font-size: 11.5px; line-height: 1.45; }
+.app-cal2-chip > span:last-child, .app-cal2-chip { text-overflow: ellipsis; }
+.app-cal2-chip.is-good { background: var(--good-soft); }
+.app-cal2-chip.is-warning { background: var(--warning-soft); }
+.app-cal2-chip.is-danger { background: var(--danger-soft); }
+.app-cal2-chip.is-info { background: var(--info-soft); }
+.app-cal2-chip.is-muted { background: var(--surface-3); }
+.app-cal2-chip.is-planned { border: 1px dashed var(--border-control); padding: 0 3px; color: var(--text-2, inherit); }
+.app-cal2-chip.is-planned svg { flex: none; color: var(--text-3); }
+.app-cal2-more { font-size: 11px; color: var(--text-3); padding-left: 4px; }
+.app-cal2-dot { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+.app-cal2-dot.is-good { background: var(--good); }
+.app-cal2-dot.is-warning { background: var(--warning); }
+.app-cal2-dot.is-danger { background: var(--danger); }
+.app-cal2-dot.is-info { background: var(--info); }
+.app-cal2-dot.is-planned { background: transparent; border: 1.5px dashed var(--text-3); width: 7px; height: 7px; }
+.app-cal2-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: 12px; align-items: center; }
+.app-cal2-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+/* Narrow screens: a month shows coloured dots (details on a click); a
+   week becomes a list of days. */
+@media (max-width: 760px) {
+  .app-cal2.is-month .app-cal2-btn { min-height: 54px; padding: 4px; text-align: center; align-items: center; }
+  .app-cal2.is-month .app-cal2-head { justify-content: center; }
+  .app-cal2.is-month .app-cal2-list, .app-cal2.is-month .app-cal2-today { display: none; }
+  .app-cal2.is-month .app-cal2-dots { display: flex; justify-content: center; flex-wrap: wrap; }
+  .app-cal2.is-month .app-cal2-req { top: 2px; right: 2px; }
+  .app-cal2.is-week .app-cal2-wd { display: none; }
+  .app-cal2.is-week .app-cal2-grid { grid-template-columns: 1fr; }
+  .app-cal2.is-week .app-cal2-btn { min-height: 0; }
+}
+
+/* A backup job's folder on a picked storage, under its checkbox. */
+.app-job-folder { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: -2px 0 6px 28px; font-size: 12.5px; }
+.app-job-folder b { word-break: break-all; }

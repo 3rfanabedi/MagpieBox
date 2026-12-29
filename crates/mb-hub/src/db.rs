@@ -170,6 +170,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "disk_folder",
         include_str!("../migrations/0034_disk_folder.sql"),
     ),
+    (
+        35,
+        "job_folders",
+        include_str!("../migrations/0035_job_folders.sql"),
+    ),
 ];
 
 /// First line of a migration that rebuilds a table other tables refer to

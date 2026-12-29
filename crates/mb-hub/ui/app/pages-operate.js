@@ -1034,54 +1034,157 @@
   };
 
   /* ------------------------------------------------------------ calendar */
-  /* The next 14 days (UTC): each day's planned runs, and which need a shelf
-     disk. From the schedules' own previews (at most 50 runs each, so a
-     schedule that runs more often is shown as a count). */
-  var DAYS = 14;
+  /* A calendar like any other: a month or a week, moved back and forward.
+     Past days show the backups that ran (coloured by how they ended),
+     today and later the runs the schedules plan. Days are in the site
+     time zone, from /schedules/calendar. */
+  var DAY_MS = 864e5;
+  function civil(d) { return new Date(d + 'T00:00:00Z'); }
+  function iso(t) { return t.toISOString().slice(0, 10); }
+  function addDays(d, n) { return iso(new Date(civil(d).getTime() + n * DAY_MS)); }
+  function monday(d) { var w = (civil(d).getUTCDay() + 6) % 7; return addDays(d, -w); }
+  function browserToday() { var t = new Date(); return iso(new Date(Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()))); }
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  var WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  /* How a run ended, as a colour. */
+  function runTone(st) {
+    return { succeeded: 'good', partial: 'warning', missed: 'warning', failed: 'danger', cancelled: 'muted' }[st] || 'info';
+  }
+  var TONE_RANK = { danger: 4, warning: 3, info: 2, good: 1, muted: 0 };
+  var STATE_WORD = { succeeded: 'succeeded', partial: 'partial', missed: 'missed', failed: 'failed', cancelled: 'cancelled', running: 'running', verifying: 'verifying', ready: 'ready', planned: 'waiting', waiting_for_disk: 'waiting for a disk' };
+
   function Calendar(p) {
-    var core = p.core, s = R.useState(null), runs = s[0], set = s[1];
-    var scheds = ((core.data && core.data['/schedules']) || []).filter(function (x) { return x.enabled && !x.removed_at; });
-    var key = scheds.map(function (x) { return x.id + x.cron; }).join();
+    var core = p.core;
+    var vs = R.useState('month'), view = vs[0], setView = vs[1];
+    var as = R.useState(browserToday()), anchor = as[0], setAnchor = as[1];
+    var ss = R.useState(null), sel = ss[0], setSel = ss[1];
+    var ds = R.useState(null), cal = ds[0], setCal = ds[1];
+    var es = R.useState(null), err = es[0], setErr = es[1];
+    var month = anchor.slice(0, 7);
+    var from = view === 'month' ? monday(month + '-01') : monday(anchor);
+    var days = view === 'month' ? 42 : 7;
+    var fresh = core.data && [core.data['/schedules'], core.data['/jobs?limit=300']];
     R.useEffect(function () {
-      Promise.all(scheds.map(function (x) { return A.api('/schedules/preview?n=50&cron=' + encodeURIComponent(x.cron)).then(function (r) { return { s: x, next: r.next }; }, function () { return { s: x, next: [] }; }); }))
-        .then(set);
-    }, [key]);
-    var start = new Date(); start.setUTCHours(0, 0, 0, 0);
-    var days = [];
-    for (var i = 0; i < DAYS; i++) days.push(new Date(start.getTime() + i * 864e5).toISOString().slice(0, 10));
-    var src = A.index(core.data['/backup-jobs']), dests = destsById(core);
-    function disk(sc) {
-      var t = sc.targets || {}, ids = t.destinations || [];
-      if (t.any === 'removable') return 'a shelf disk';
-      var usb = ids.map(function (id) { return dests[id]; }).filter(function (d) { return d && d.class !== 'online'; });
-      return usb.length ? usb.map(A.destName).join(', ') : null;
-    }
-    var byDay = {};
-    (runs || []).forEach(function (r) {
-      var per = {};
-      r.next.forEach(function (t) { var d = t.slice(0, 10); (per[d] = per[d] || []).push(t); });
-      Object.keys(per).forEach(function (d) {
-        (byDay[d] = byDay[d] || []).push({ s: r.s, times: per[d], job: (src[r.s.source_id] || {}).name || r.s.name, disk: disk(r.s) });
-      });
-    });
+      var live = true;
+      A.api('/schedules/calendar?from=' + from + '&days=' + days).then(function (r) { if (live) { setCal(r); setErr(null); } }, function (e) { if (live) setErr(e); });
+      return function () { live = false; };
+    }, [from, days].concat(fresh || []));
+    var today = (cal && cal.today) || browserToday();
+    var src = A.index(core.data['/backup-jobs']), dests = destsById(core), scheds = A.index(core.data['/schedules']);
     var plugs = (core.data['/plug-requests'] || []).filter(function (q) { return q.state === 'open'; });
-    return h(MB.BentoCard, Object.assign({ span: 12, icon: 'calendar', title: 'Next 14 days', meta: 'UTC · planned runs; a disk icon means a shelf disk is needed' }, runs === null ? { state: 'loading' } : {}),
-      runs === null ? null : h('ol', { className: 'app-cal', 'aria-label': 'Planned runs, next 14 days' }, days.map(function (d, i) {
-        var items = (byDay[d] || []).sort(function (a, b) { return a.times[0] < b.times[0] ? -1 : 1; });
-        var req = plugs.filter(function (q) { return q.window_end.slice(0, 10) >= d && q.created_at.slice(0, 10) <= d; });
-        var date = new Date(d + 'T00:00:00Z');
-        return h('li', { key: d, className: 'app-cal-day' + (i === 0 ? ' is-today' : '') + (date.getUTCDay() === 0 || date.getUTCDay() === 6 ? ' is-weekend' : '') },
-          h('div', { className: 'app-cal-date' }, h('b', null, i === 0 ? 'Today' : date.toUTCString().slice(0, 3)), ' ', h('span', { className: 'mb-t3' }, date.toUTCString().slice(5, 11))),
-          req.length ? h('a', { className: 'app-cal-req', href: '#plug/' + req[0].destination_id }, h(MB.Icon, { name: 'plug', size: 12 }), ' ', A.destName(dests[req[0].destination_id]), ' requested') : null,
-          items.length ? h('ul', null, items.slice(0, 5).map(function (it) {
-            var many = it.times.length > 2;
-            return h('li', { key: it.s.id, title: it.s.name + ' · ' + it.s.cron + (it.disk ? ' · needs ' + it.disk : '') },
-              h('span', { className: 'mb-mono' }, many ? it.times.length + '×' : it.times.map(function (t) { return t.slice(11, 16); }).join(' ')), ' ',
-              h('a', { href: '#source/' + it.s.source_id }, it.job),
-              it.disk ? h(MB.Icon, { name: 'drive', size: 12 }) : null);
-          }), items.length > 5 ? h('li', { className: 'mb-t3' }, '+' + (items.length - 5) + ' more') : null)
-            : h('div', { className: 'mb-t3' }, '—'));
-      })));
+    function jobName(id) { return (src[id] || {}).name || 'removed job'; }
+    var shown = cal && cal.days[0] && cal.days[0].date === from ? cal.days : null;
+
+    function move(n) {
+      if (view === 'month') {
+        var y = +month.slice(0, 4), m = +month.slice(5, 7) - 1 + n;
+        var t = new Date(Date.UTC(y, m, 1));
+        setAnchor(iso(t));
+      } else setAnchor(addDays(anchor, 7 * n));
+      setSel(null);
+    }
+    function title() {
+      if (view === 'month') return MONTHS[+month.slice(5, 7) - 1] + ' ' + month.slice(0, 4);
+      var a = civil(from), b = civil(addDays(from, 6));
+      var f = function (t, y) { return t.getUTCDate() + ' ' + MONTHS[t.getUTCMonth()].slice(0, 3) + (y ? ' ' + t.getUTCFullYear() : ''); };
+      return f(a, a.getUTCFullYear() !== b.getUTCFullYear()) + ' – ' + f(b, true);
+    }
+    /* A day's runs, one line per backup job: the worst way it ended, how
+       many times it ran. */
+    function grouped(day) {
+      var by = {}, order = [];
+      day.runs.forEach(function (r) {
+        var k = r.source_id || '?';
+        if (!by[k]) { by[k] = { source_id: r.source_id, runs: [], tone: 'muted' }; order.push(k); }
+        by[k].runs.push(r);
+        var t = runTone(r.state);
+        if (TONE_RANK[t] > TONE_RANK[by[k].tone]) by[k].tone = t;
+      });
+      return order.map(function (k) { return by[k]; });
+    }
+    function chips(day, max) {
+      var g = grouped(day), lines = [];
+      g.forEach(function (x) {
+        lines.push(h('li', { key: 'r' + x.source_id, className: 'app-cal2-chip is-' + x.tone, title: jobName(x.source_id) + ': ' + x.runs.map(function (r) { return r.at + ' ' + (STATE_WORD[r.state] || r.state); }).join(', ') },
+          h('span', { className: 'app-cal2-dot is-' + x.tone }), h('span', { className: 'mb-mono' }, x.runs.length > 1 ? x.runs.length + '×' : x.runs[0].at), ' ', jobName(x.source_id)));
+      });
+      day.planned.forEach(function (x) {
+        lines.push(h('li', { key: 'p' + x.schedule_id, className: 'app-cal2-chip is-planned', title: 'Planned: ' + jobName(x.source_id) + ' · ' + (scheds[x.schedule_id] || {}).name + (x.count > x.times.length ? ' · ' + x.count + ' runs' : ' · ' + x.times.join(' ')) },
+          h(MB.Icon, { name: 'clock', size: 11 }), h('span', { className: 'mb-mono' }, x.count > 2 ? x.count + '×' : x.times.join(' ')), ' ', jobName(x.source_id)));
+      });
+      return lines.length > max ? lines.slice(0, max - 1).concat([h('li', { key: 'more', className: 'app-cal2-more' }, '+' + (lines.length - max + 1) + ' more')]) : lines;
+    }
+    function dots(day) {
+      var g = grouped(day).map(function (x) { return x.tone; });
+      if (day.planned.length) g.push('planned');
+      return h('span', { className: 'app-cal2-dots', 'aria-hidden': 'true' }, g.slice(0, 4).map(function (t, i) { return h('span', { key: i, className: 'app-cal2-dot is-' + t }); }));
+    }
+    function cell(day) {
+      var d = civil(day.date), wd = (d.getUTCDay() + 6) % 7;
+      var cls = 'app-cal2-day' + (day.date === today ? ' is-today' : '') + (day.date < today ? ' is-past' : '') + (wd > 4 ? ' is-weekend' : '') +
+        (view === 'month' && day.date.slice(0, 7) !== month ? ' is-other' : '') + (sel === day.date ? ' is-sel' : '');
+      var n = day.runs.length + day.planned.length;
+      var req = plugs.filter(function (q) { return q.window_end.slice(0, 10) >= day.date && q.created_at.slice(0, 10) <= day.date; });
+      return h('li', { key: day.date, className: cls },
+        h('button', { type: 'button', className: 'app-cal2-btn', 'aria-pressed': sel === day.date, 'aria-label': d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()] + ': ' + (n ? day.runs.length + ' ran, ' + day.planned.length + ' planned' : 'nothing'),
+          onClick: function () { setSel(sel === day.date ? null : day.date); } },
+          h('span', { className: 'app-cal2-head' },
+            h('span', { className: 'app-cal2-num' }, view === 'week' ? h(F, null, h('b', null, WEEKDAYS[wd]), ' ', d.getUTCDate()) : d.getUTCDate() === 1 ? MONTHS[d.getUTCMonth()].slice(0, 3) + ' 1' : String(d.getUTCDate())),
+            day.date === today ? h('span', { className: 'app-cal2-today' }, 'Today') : null),
+          dots(day),
+          req.length ? h('span', { className: 'app-cal2-req', title: A.destName(dests[req[0].destination_id]) + ' requested' }, h(MB.Icon, { name: 'plug', size: 11 })) : null,
+          h('ul', { className: 'app-cal2-list' }, chips(day, view === 'week' ? 12 : 3))));
+    }
+    var selDay = shown && sel ? shown.filter(function (d) { return d.date === sel; })[0] : null;
+    var head = h('div', { className: 'app-cal2-bar' },
+      h('div', { className: 'mb-row' },
+        h(MB.Button, { size: 'sm', variant: 'ghost', icon: 'chevron-left', 'aria-label': view === 'month' ? 'Previous month' : 'Previous week', title: view === 'month' ? 'Previous month' : 'Previous week', onClick: function () { move(-1); } }),
+        h(MB.Button, { size: 'sm', onClick: function () { setAnchor(today); setSel(null); } }, 'Today'),
+        h(MB.Button, { size: 'sm', variant: 'ghost', icon: 'chevron-right', 'aria-label': view === 'month' ? 'Next month' : 'Next week', title: view === 'month' ? 'Next month' : 'Next week', onClick: function () { move(1); } }),
+        h('h3', { className: 'app-cal2-title' }, title())),
+      h('div', { className: 'app-seg', role: 'group', 'aria-label': 'Calendar view' },
+        ['month', 'week'].map(function (v) { return h('button', { key: v, type: 'button', className: view === v ? 'is-on' : '', 'aria-pressed': view === v, onClick: function () { setView(v); setSel(null); } }, v === 'month' ? 'Month' : 'Week'); })));
+    var legend = h('div', { className: 'app-cal2-legend' },
+      [['good', 'Succeeded'], ['warning', 'Partial or missed'], ['danger', 'Failed'], ['info', 'Running or waiting'], ['planned', 'Planned']].map(function (x) {
+        return h('span', { key: x[0] }, h('span', { className: 'app-cal2-dot is-' + x[0] }), x[1]);
+      }), h('span', { className: 'mb-t3' }, 'Time zone ' + ((cal && cal.time_zone) || '…')));
+    return h(F, null,
+      h(MB.BentoCard, Object.assign({ span: 12, icon: 'calendar', title: 'Calendar', meta: 'past backups and planned runs · click a day for details' }, err ? { state: 'error', stateText: String(err.message || err) } : !shown ? { state: 'loading' } : {}),
+        head,
+        shown ? h(F, null,
+          h('div', { className: 'app-cal2 is-' + view },
+            h('div', { className: 'app-cal2-wd', 'aria-hidden': 'true' }, WEEKDAYS.map(function (w) { return h('span', { key: w }, w); })),
+            h('ol', { className: 'app-cal2-grid', 'aria-label': title() }, shown.map(cell))),
+          legend) : null),
+      selDay ? h(CalendarDayCard, { day: selDay, today: today, jobName: jobName, dests: dests, scheds: scheds, onClose: function () { setSel(null); } }) : null);
+  }
+
+  /* Everything on one day: each backup that ran, with a link to it, and
+     each run still planned. */
+  function CalendarDayCard(p) {
+    var d = civil(p.day.date), day = p.day;
+    var label = WEEKDAYS[(d.getUTCDay() + 6) % 7] + ' ' + d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()] + ' ' + d.getUTCFullYear();
+    var rows = day.runs.map(function (r) {
+      return h('tr', { key: r.job_id },
+        h('td', { className: 'mb-mono' }, r.at),
+        h('td', null, r.source_id ? h('a', { href: '#source/' + r.source_id }, p.jobName(r.source_id)) : '—'),
+        h('td', null, r.destination_id ? A.destName(p.dests[r.destination_id]) : '—'),
+        h('td', null, h(MB.Badge, { kind: 'job', state: A.jobState(r.state) })),
+        h('td', { className: 'r' }, h(MB.Button, { size: 'sm', variant: 'ghost', href: '#job/' + r.job_id }, 'Open')));
+    }).concat(day.planned.map(function (x) {
+      var s = p.scheds[x.schedule_id] || {}, t = s.targets || {};
+      var where = t.destinations ? t.destinations.map(function (id) { return A.destName(p.dests[id]); }).join(', ') : t.any === 'removable' ? 'a shelf disk' : '—';
+      return h('tr', { key: 'p' + x.schedule_id },
+        h('td', { className: 'mb-mono' }, x.times.join(' ') + (x.count > x.times.length ? ' … (' + x.count + ')' : '')),
+        h('td', null, h('a', { href: '#source/' + x.source_id }, p.jobName(x.source_id))),
+        h('td', null, where),
+        h('td', null, h(MB.Badge, { kind: 'health', state: 'unknown', label: 'Planned' })),
+        h('td', { className: 'r' }, h(MB.Button, { size: 'sm', variant: 'ghost', href: '#job-edit/' + x.source_id }, 'Edit')));
+    }));
+    return h(MB.BentoCard, { span: 12, flush: true, icon: 'calendar', title: label, meta: day.runs.length + ' ran · ' + day.planned.length + ' planned',
+      actions: h(MB.Button, { size: 'sm', variant: 'ghost', icon: 'x', onClick: p.onClose }, 'Close') },
+      h(A.Table, { cols: ['Time', 'Backup job', 'Where', 'Status', ''], rows: rows,
+        empty: p.day.date < p.today ? 'No backups ran this day.' : p.day.date === p.today ? 'Nothing ran or is planned today.' : 'Nothing planned this day.' }));
   }
 
   /* ------------------------------------------------------------ Schedules & policies */

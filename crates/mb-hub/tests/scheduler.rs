@@ -481,6 +481,54 @@ async fn scheduled_backup_requests_reminds_uses_plugged_disk_ejects_and_misses()
         "{reqs}"
     );
 
+    // The calendar: the runs above on their days, coloured by how they
+    // ended, and the nightly run planned on each day still to come.
+    let today = Timestamp::now().to_zoned(TimeZone::UTC).date();
+    let from = today.yesterday().unwrap();
+    let cal = hub
+        .get(&format!("/api/v1/schedules/calendar?from={from}&days=10"))
+        .await;
+    let days = cal["days"].as_array().unwrap();
+    assert_eq!(days.len(), 10, "{cal}");
+    assert_eq!(cal["today"], today.to_string(), "{cal}");
+    let states: Vec<&str> = days
+        .iter()
+        .flat_map(|d| d["runs"].as_array().unwrap())
+        .map(|r| r["state"].as_str().unwrap())
+        .collect();
+    assert!(
+        states.contains(&"succeeded") && states.contains(&"missed"),
+        "{cal}"
+    );
+    let planned: Vec<&Value> = days
+        .iter()
+        .flat_map(|d| d["planned"].as_array().unwrap())
+        .collect();
+    assert!(planned.len() >= 8, "a run every night: {cal}");
+    assert!(
+        planned
+            .iter()
+            .all(|p| p["times"] == json!(["02:00"]) && p["count"] == 1),
+        "{cal}"
+    );
+    assert!(
+        days[0]["planned"].as_array().unwrap().is_empty(),
+        "yesterday is past"
+    );
+    for bad in [
+        "from=soon&days=7",
+        "from=2026-12-01&days=0",
+        "from=2026-12-01&days=43",
+    ] {
+        let r = Client::new()
+            .get(format!("{}/api/v1/schedules/calendar?{bad}", hub.base))
+            .bearer_auth(&hub.token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{bad}");
+    }
+
     // Removing a schedule with history hides it, frees its name, and a
     // second remove is 404 (acceptance: "Remove" seemed to do nothing).
     let url = format!(

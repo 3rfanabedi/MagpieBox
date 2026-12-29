@@ -652,6 +652,12 @@ impl Spec {
         )
     }
 
+    /// Storage whose folders can be chosen (not a rest-server or a linked
+    /// hub, which keep their own layout).
+    pub fn has_folders(&self) -> bool {
+        !matches!(self, Spec::Rest { .. } | Spec::Peer { .. })
+    }
+
     /// rest-server accepts repositories at most two levels deep (spike
     /// 2026-10-25), so repositories there are `magpiebox-<source>`.
     pub fn repo_rel_path(&self, source_id: &str) -> String {
@@ -1813,6 +1819,31 @@ pub async fn list_folders(
             "a rest-server or a linked hub keeps its own folders: there is nothing to choose",
         )),
     }
+}
+
+/// A saved storage seen from its top, and the folder it uses there: the
+/// folders a backup job can choose inside it are listed as
+/// `list_folders(top, folder + "/" + path)`.
+pub fn rooted(spec: &Spec) -> (Spec, String) {
+    let mut top = spec.clone();
+    let base = match &mut top {
+        Spec::LocalPath { path } => std::mem::replace(path, "/".into()),
+        // An absolute folder stays absolute: listed from the server's top.
+        Spec::Sftp { path, .. } if path.starts_with('/') => std::mem::replace(path, "/".into()),
+        Spec::Nfs { path, .. }
+        | Spec::Smb { path, .. }
+        | Spec::Sftp { path, .. }
+        | Spec::Webdav { path, .. }
+        | Spec::Gdrive { path, .. }
+        | Spec::Onedrive { path, .. }
+        | Spec::Rclone { path } => std::mem::take(path),
+        Spec::S3 { prefix, .. }
+        | Spec::B2 { prefix, .. }
+        | Spec::Azure { prefix, .. }
+        | Spec::Gcs { prefix, .. } => std::mem::take(prefix),
+        Spec::Rest { .. } | Spec::Peer { .. } => String::new(),
+    };
+    (top, base.trim_matches('/').to_string())
 }
 
 /// Sub-folders of a directory, for the folder picker: not hidden ones, not

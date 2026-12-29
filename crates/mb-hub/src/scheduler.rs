@@ -547,6 +547,146 @@ pub fn preview(state: &AppState, cron: &str, n: usize) -> HubResult<Vec<String>>
         .collect())
 }
 
+// --------------------------------------------------------------- calendar
+
+/// One day of the calendar, in the site time zone: the backups that ran
+/// (or were missed) and, from now on, the runs the schedules plan.
+#[derive(Debug, Clone, Serialize)]
+pub struct CalendarDay {
+    pub date: String,
+    pub runs: Vec<CalendarRun>,
+    pub planned: Vec<CalendarPlan>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CalendarRun {
+    pub job_id: String,
+    pub source_id: Option<String>,
+    pub destination_id: Option<String>,
+    pub schedule_id: Option<String>,
+    pub state: JobState,
+    /// Local `HH:MM` it started (or was due).
+    pub at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CalendarPlan {
+    pub schedule_id: String,
+    pub source_id: String,
+    /// Runs that day still to come.
+    pub count: usize,
+    /// The first few, local `HH:MM`.
+    pub times: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Calendar {
+    pub time_zone: String,
+    pub today: String,
+    pub days: Vec<CalendarDay>,
+}
+
+/// Longest stretch asked at once: six weeks, a month view.
+pub const CALENDAR_MAX_DAYS: i64 = 42;
+
+/// `days` days from `from` (`YYYY-MM-DD`, site time zone).
+pub async fn calendar(state: &Arc<AppState>, from: &str, days: i64) -> HubResult<Calendar> {
+    let tz = state.cfg.site.time_zone().map_err(HubError::Internal)?;
+    let first: jiff::civil::Date = from
+        .parse()
+        .map_err(|_| HubError::BadRequest("from: a date such as 2026-12-01".into()))?;
+    if !(1..=CALENDAR_MAX_DAYS).contains(&days) {
+        return Err(HubError::BadRequest(format!(
+            "days: 1 to {CALENDAR_MAX_DAYS}"
+        )));
+    }
+    let bad = |e: jiff::Error| HubError::BadRequest(e.to_string());
+    let dates: Vec<jiff::civil::Date> = (0..days)
+        .map(|i| first.checked_add(jiff::Span::new().days(i)))
+        .collect::<Result<_, _>>()
+        .map_err(bad)?;
+    let last = *dates.last().unwrap_or(&first);
+    let start = first.to_zoned(tz.clone()).map_err(bad)?.timestamp();
+    let end = last
+        .tomorrow()
+        .and_then(|d| d.to_zoned(tz.clone()))
+        .map_err(bad)?
+        .timestamp();
+    let now = now_ts();
+    let (from_s, to_s) = (start.to_string(), end.to_string());
+    let (scheds, jobs) = state
+        .db
+        .call(move |c| Ok((schedules(c)?, store::backups_between(c, &from_s, &to_s)?)))
+        .await?;
+    let hm = |t: Timestamp| t.to_zoned(tz.clone()).strftime("%H:%M").to_string();
+    let day_of = |t: Timestamp| t.to_zoned(tz.clone()).date();
+    let mut out: Vec<CalendarDay> = dates
+        .iter()
+        .map(|d| CalendarDay {
+            date: d.to_string(),
+            runs: Vec::new(),
+            planned: Vec::new(),
+        })
+        .collect();
+    for j in jobs {
+        let Some(t) = [&j.started_at, &j.due_at]
+            .into_iter()
+            .flatten()
+            .chain(std::iter::once(&j.created_at))
+            .find_map(|s| ts(s))
+        else {
+            continue;
+        };
+        let Some(i) = dates.iter().position(|d| *d == day_of(t)) else {
+            continue;
+        };
+        out[i].runs.push(CalendarRun {
+            job_id: j.id,
+            source_id: j.source_id,
+            destination_id: j.destination_id,
+            schedule_id: j.schedule_id,
+            state: j.state,
+            at: hm(t),
+        });
+    }
+    // Planned runs: what is still to come, of the schedules that are on.
+    if end > now {
+        for s in scheds
+            .iter()
+            .filter(|s| s.enabled && s.removed_at.is_none())
+        {
+            let Ok(cron) = Cron::parse(&s.cron) else {
+                continue;
+            };
+            for (i, d) in dates.iter().enumerate() {
+                let runs: Vec<Timestamp> = cron
+                    .on_day(*d, &tz)
+                    .into_iter()
+                    .filter(|t| *t > now)
+                    .collect();
+                if runs.is_empty() {
+                    continue;
+                }
+                out[i].planned.push(CalendarPlan {
+                    schedule_id: s.id.clone(),
+                    source_id: s.source_id.clone(),
+                    count: runs.len(),
+                    times: runs.iter().take(4).map(|t| hm(*t)).collect(),
+                });
+            }
+        }
+        for d in &mut out {
+            d.planned
+                .sort_by(|a, b| a.times.first().cmp(&b.times.first()));
+        }
+    }
+    Ok(Calendar {
+        time_zone: tz.iana_name().unwrap_or("UTC").to_string(),
+        today: day_of(now).to_string(),
+        days: out,
+    })
+}
+
 // --------------------------------------------------------- plug requests
 
 #[derive(Debug, Clone, Serialize)]
