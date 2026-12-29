@@ -38,15 +38,40 @@ select.mb-input { font-family: var(--font-sans); }
 .app-choice input { margin-top: 2px; accent-color: var(--accent); }
 .mb-login-form { overflow-y: auto; }
 /* Forms */
-.app-form-dialog { margin-top: 0; }
+.app-form-dialog, .app-form .app-form { margin-top: 0; }
 .app-textarea { height: auto; padding: 8px 10px; line-height: 18px; resize: vertical; }
 .app-check { display: flex; gap: var(--space-2); align-items: flex-start; font-size: 12.5px; color: var(--text); cursor: pointer; }
 .app-check input { margin-top: 3px; accent-color: var(--accent); }
 .app-check small { display: block; color: var(--text-3); font-size: 11.5px; }
-.app-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
-@media (max-width: 600px) { .app-grid2 { grid-template-columns: 1fr; } }
+.app-grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); }
+/* Fields side by side share three rows (head, control, hint), so a label
+   on two lines does not push its input below its neighbour's. */
+.app-grid2 > * { grid-row: span 3; }
+.app-grid2 > .mb-field { display: grid; grid-template-rows: subgrid; row-gap: 5px; }
+.app-field-head { display: flex; flex-direction: column; gap: 4px; justify-content: flex-end; min-width: 0; }
+.mb-field > .app-hint-none { display: none; }
+.app-grid2 > .mb-field > .app-hint-none { display: block; }
+/* One column (a phone, or a dialog too narrow for two readable
+   columns): the fields stack as anywhere else. */
+@media (max-width: 600px) {
+  .app-grid2 { grid-template-columns: minmax(0, 1fr); }
+  .app-grid2 > .mb-field { display: flex; }
+  .app-grid2 > .mb-field > .app-hint-none { display: none; }
+}
+.app-dialog .mb-dialog-body { container-type: inline-size; }
+@container (max-width: 540px) {
+  .app-grid2, .app-grid-2 { grid-template-columns: minmax(0, 1fr); }
+  .app-grid2 > .mb-field { display: flex; }
+  .app-grid2 > .mb-field > .app-hint-none { display: none; }
+}
 .app-secret { padding: 10px 12px; border: 1px solid var(--border-control); border-radius: var(--radius-md); background: var(--sunken); font-size: 12px; overflow-wrap: anywhere; white-space: pre-wrap; user-select: all; }
-.app-dialog .mb-dialog-body { max-height: min(70vh, 640px); overflow-y: auto; }
+/* The design's .mb-dialog is 560 px wide; the app's dialogs take the
+   width they ask for (A.Dialog's width, on the wrapper). */
+/* The whole dialog fits the screen (head and buttons always visible); only
+   its body scrolls. */
+.app-dialog { width: 100%; max-height: calc(100vh - 2 * var(--space-4)); max-height: calc(100dvh - 2 * var(--space-4)); }
+.app-dialog .mb-dialog-head, .app-dialog .mb-dialog-foot { flex: none; }
+.app-dialog .mb-dialog-body { flex: 1 1 auto; min-height: 0; max-height: 720px; overflow-y: auto; }
 .app-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--space-2); }
 .app-kind { text-align: left; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--text); cursor: pointer; font: inherit; display: flex; flex-direction: column; gap: 4px; }
 .app-kind:hover { border-color: var(--border-control); background: var(--surface-2); }
@@ -60,7 +85,10 @@ select.mb-input { font-family: var(--font-sans); }
 .app-estimate p { margin: 0 0 4px; }
 
 /* Help: a "?" beside a label, an unfolding explanation. */
-.app-label { display: flex; align-items: center; gap: 6px; }
+/* The "?" follows the label's last word, also when the label wraps. */
+.app-label { display: block; }
+.app-label > label { display: inline; }
+.app-label > .app-help-btn { display: inline-block; vertical-align: -3px; margin-left: 6px; }
 .app-help-btn { width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1px solid var(--border-control); background: var(--surface-2); color: var(--text-2); font: 600 11px/16px var(--font-sans); cursor: pointer; flex: none; }
 .app-help-btn:hover, .app-help-btn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent-text); }
 .app-help { margin: 4px 0; padding: 8px 10px; border-left: 2px solid var(--accent); background: var(--sunken); border-radius: var(--radius-sm); font-size: 12px; line-height: 18px; color: var(--text-2); white-space: pre-line; }

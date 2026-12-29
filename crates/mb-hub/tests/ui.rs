@@ -1499,3 +1499,106 @@ async fn offline_disks_are_listed_and_can_be_removed() {
     );
     let _ = hub.stop.send(());
 }
+
+/// Dialogs fit the window (head and buttons visible, on a phone too), fields
+/// side by side line up even when one label takes two lines, and a dialog
+/// closes by itself once it has saved (owner, 2026-12-29), except the one
+/// that then shows its result (an agent's install command).
+#[tokio::test(flavor = "multi_thread")]
+async fn dialogs_fit_line_up_and_close_after_saving() {
+    if !chromium_present() {
+        eprintln!("Chromium not found; skipping");
+        return;
+    }
+    let hub = start().await;
+    // Fails the run when the open dialog leaves the window, or when two
+    // fields side by side do not start their inputs at the same height.
+    let fits = r#"(function () {
+      var d = document.querySelector('[role=dialog]');
+      if (!d) throw new Error('no dialog');
+      var r = d.getBoundingClientRect();
+      if (r.top < -1 || r.bottom > innerHeight + 1 || r.right > innerWidth + 1) throw new Error('the dialog does not fit: ' + JSON.stringify(r));
+      [].forEach.call(d.querySelectorAll('.app-grid2'), function (g) {
+        var c = [].map.call(g.querySelectorAll(':scope > .mb-field'), function (f) { return f.querySelector('input, select, textarea'); }).filter(Boolean);
+        for (var i = 0; i + 1 < c.length; i++) {
+          var a = c[i].getBoundingClientRect(), b = c[i + 1].getBoundingClientRect();
+          if (b.left > a.left + 10 && Math.abs(a.top - b.top) > 1) throw new Error('fields side by side do not line up: ' + (c[i].id || i));
+        }
+      });
+      return 'ok';
+    })()"#;
+    let db = hub._dir.path().join("app.db");
+    let sqlite = std::process::Command::new("sqlite3")
+        .arg(&db)
+        .arg("CREATE TABLE t (x); INSERT INTO t VALUES (1);")
+        .status()
+        .is_ok_and(|s| s.success());
+    for width in [1440, 1024, 390] {
+        hub.browse(
+            json!([
+                { "go": "sources/databases" },
+                { "wait_for": "Add database server" },
+                { "click": "Add database server" },
+                { "wait_for": "Add a database server" },
+                { "js": fits },
+                { "set": ["Engine", "oracle"] },
+                { "js": fits },
+                { "set": ["Engine", "sqlserver"] },
+                { "js": fits },
+                { "check": true }
+            ]),
+            width,
+            async |_| {},
+        )
+        .await;
+    }
+    let mut steps = vec![
+        json!({ "go": "notifications/recipients" }),
+        json!({ "wait_for": "Add recipient" }),
+        json!({ "click": "Add recipient" }),
+        json!({ "wait_for": "Add a recipient" }),
+        json!({ "set": ["Name", "Ops"] }),
+        json!({ "set": ["Email", "ops@example.org"] }),
+        json!({ "click": "Add recipient", "wait": 2 }),
+        json!({ "absent": "Add a recipient" }),
+        json!({ "expect": "ops@example.org" }),
+        // Closes, and the next dialog (the token, shown once) opens.
+        json!({ "go": "settings/tokens" }),
+        json!({ "wait_for": "Create token" }),
+        json!({ "click": "Create token" }),
+        json!({ "wait_for": "Create an API token" }),
+        json!({ "set": ["Name", "ci"] }),
+        json!({ "click": "Create token", "wait": 2 }),
+        json!({ "absent": "Create an API token" }),
+        json!({ "expect": "I have saved it" }),
+        json!({ "click": "I have saved it" }),
+        json!({ "absent": "I have saved it" }),
+        // Stays open: it shows the install command it made.
+        json!({ "go": "sources/machines" }),
+        json!({ "wait_for": "Add agent" }),
+        json!({ "click": "Add agent" }),
+        json!({ "wait_for": "Add an agent" }),
+        json!({ "set": ["Name", "pve-test"] }),
+        json!({ "click": "Create install command", "wait": 2 }),
+        json!({ "expect": "Install the agent on pve-test" }),
+        json!({ "click": "Done" }),
+        json!({ "absent": "Install the agent on" }),
+    ];
+    if sqlite {
+        steps.extend([
+            json!({ "go": "sources/databases" }),
+            json!({ "wait_for": "Add database server" }),
+            json!({ "click": "Add database server" }),
+            json!({ "wait_for": "Add a database server" }),
+            json!({ "set": ["Engine", "sqlite"] }),
+            json!({ "set": ["Name", "appdb"] }),
+            json!({ "set": ["Database file or folder (absolute path)", db.to_str().unwrap()] }),
+            json!({ "click": "Test connection", "wait": 3 }),
+            json!({ "wait_for": "Connected" }),
+            json!({ "click": "Add server", "wait": 2 }),
+            json!({ "absent": "Add a database server" }),
+            json!({ "expect": "appdb" }),
+        ]);
+    }
+    hub.browse(Value::Array(steps), 1440, async |_| {}).await;
+}

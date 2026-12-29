@@ -525,7 +525,7 @@
   var ENGINES = { postgresql: 'PostgreSQL', mysql: 'MySQL / MariaDB', sqlserver: 'Microsoft SQL Server', oracle: 'Oracle Database', mongodb: 'MongoDB', redis: 'Redis / Valkey', sqlite: 'SQLite', influxdb: 'InfluxDB', elasticsearch: 'Elasticsearch / OpenSearch', clickhouse: 'ClickHouse', cassandra: 'Cassandra / ScyllaDB', etcd: 'etcd', couchdb: 'CouchDB', neo4j: 'Neo4j', firebird: 'Firebird' };
   var READY = ['postgresql', 'mysql', 'sqlserver', 'mongodb', 'redis', 'sqlite', 'etcd', 'firebird', 'couchdb', 'influxdb', 'clickhouse', 'elasticsearch', 'neo4j', 'cassandra', 'oracle'];
   var TOOLS = { postgresql: 'pg_dump, psql', mysql: 'mariadb-dump or mysqldump', sqlserver: 'sqlcmd from mssql-tools18', mongodb: 'mongodump, mongorestore, mongosh', etcd: 'etcdctl (etcd-client)', firebird: 'gbak and isql-fb (firebird-utils)', couchdb: 'curl', influxdb: 'influx (influxdb2-cli)', clickhouse: 'clickhouse-client', elasticsearch: 'curl', neo4j: 'neo4j-admin and cypher-shell', cassandra: 'nodetool and cqlsh', oracle: 'expdp, impdp and sqlplus', redis: 'redis-cli or valkey-cli', sqlite: 'sqlite3' };
-  var ADDRESS = { postgresql: 'db.lan:5432 or /var/run/postgresql', mysql: 'db.lan:3306 or /run/mysqld/mysqld.sock', sqlserver: 'localhost or localhost:1433', mongodb: 'db.lan:27017 or /tmp/mongodb-27017.sock', etcd: '127.0.0.1:2379', firebird: 'db.lan or db.lan:3050', couchdb: 'couch.lan:5984', influxdb: 'tsdb.lan:8086', clickhouse: 'localhost or localhost:9000', elasticsearch: 'localhost or es.lan:9200', neo4j: 'localhost or localhost:7687', cassandra: 'localhost or localhost:9042', oracle: 'localhost or db.lan:1521', redis: 'cache.lan:6379 or /run/redis/redis-server.sock' };
+  var ADDRESS = { postgresql: 'db.lan:5432', mysql: 'db.lan:3306', sqlserver: 'localhost:1433', mongodb: 'db.lan:27017', etcd: '127.0.0.1:2379', firebird: 'db.lan or db.lan:3050', couchdb: 'couch.lan:5984', influxdb: 'tsdb.lan:8086', clickhouse: 'localhost or localhost:9000', elasticsearch: 'localhost or es.lan:9200', neo4j: 'localhost or localhost:7687', cassandra: 'localhost or localhost:9042', oracle: 'localhost or db.lan:1521', redis: 'cache.lan:6379 or /run/redis/redis-server.sock' };
   /* The server writes these engines' backups on its own disk, so their
      tools run there (the agent on the database server). Every other
      engine's client is installed on the hub (packaging/hub-tools.txt). */
@@ -548,7 +548,8 @@
         os_user: v.os_user.trim(), container: container, options: (ora ? Object.assign({ service: v.authdb.trim() }, v.cacert.trim() ? { directory: v.cacert.trim() } : {}, v.key.trim() ? { folder: v.key.trim() } : {}, v.cert.trim() ? { oracle_home: v.cert.trim() } : {}) : null) || (cass ? (v.folder.trim() ? { java_home: v.folder.trim() } : {}) : null) || (neo ? (v.folder.trim() ? { service: v.folder.trim() } : {}) : null) || (es ? Object.assign(v.folder.trim() ? { folder: v.folder.trim() } : {}, v.cacert.trim() ? { cacert: v.cacert.trim() } : {}, v.estls && v.estls !== 'true' ? { tls: v.estls } : {}) : null) || (ch ? Object.assign(v.folder.trim() ? { folder: v.folder.trim() } : {}, v.tls ? { tls: 'true' } : {}) : null) || msOptions(v) || mongoOptions(v) || etcdOptions(v) || (influx ? Object.assign(v.authdb.trim() ? { org: v.authdb.trim() } : {}, v.tls ? { tls: 'true' } : {}) : null) || (fb || couch ? Object.assign(v.fbdbs.trim() ? { databases: v.fbdbs.trim() } : {}, couch && v.tls ? { tls: 'true' } : {}) : null) || (pg && v.sslmode ? { sslmode: v.sslmode } : redis && v.tls ? { tls: 'true' } : {}), agent_id: v.on === 'hub' ? null : v.on };
       return body;
     }
-    return h(A.FormDialog, { inline: p.inline, title: x ? 'Edit ' + x.name : 'Add a database server', icon: 'server', width: 640, onClose: p.onClose, submitLabel: x ? 'Save' : 'Add server',
+    var pgTls = h(A.Field, { label: 'TLS (sslmode)', bind: f.bind('sslmode'), options: [['', 'Default (prefer)'], ['disable', 'disable'], ['require', 'require'], ['verify-ca', 'verify-ca'], ['verify-full', 'verify-full']] });
+    return h(A.FormDialog, { inline: p.inline, title: x ? 'Edit ' + x.name : 'Add a database server', icon: 'server', width: 760, onClose: p.onClose, submitLabel: x ? 'Save' : 'Add server',
       description: sqlite ? 'MagpieBox finds the SQLite files in a folder (or takes one file) and saves each as an SQL dump with sqlite3, read in one transaction while the application keeps writing.'
         : ms ? 'The server writes each database’s backup (BACKUP DATABASE … WITH CHECKSUM) into a folder on its own machine; MagpieBox saves the file and deletes it. So the tools run there: choose the agent on the SQL Server’s machine. The login is tried before anything is saved.'
         : redis ? 'MagpieBox asks the server for a snapshot (as a replica would, with ' + TOOLS.redis + ') and saves it as one RDB file. The login is tried before anything is saved.'
@@ -616,9 +617,9 @@
       etcd ? h(A.Field, { label: 'Client key (optional)', placeholder: '/etc/kubernetes/pki/etcd/healthcheck-client.key', bind: f.bind('key'), hint: 'With authentication on, the user needs the root role to take a snapshot.' }) : null,
       sqlite || ms || mongo || etcd || couch || influx || ch || es || neo || cass ? null : h('div', { className: 'app-grid2' },
         h(A.Field, { label: 'Inside a container (optional)', bind: f.bind('runtime'), options: [['', 'No'], ['docker', 'Docker'], ['podman', 'Podman'], ['kubectl', 'Kubernetes pod']] }),
-        v.runtime ? h(A.Field, { label: v.runtime === 'kubectl' ? 'Pod' : 'Container name', bind: f.bind('cname') }) : h('span')),
+        v.runtime ? h(A.Field, { label: v.runtime === 'kubectl' ? 'Pod' : 'Container name', bind: f.bind('cname') }) : pg ? pgTls : h('span')),
       !sqlite && v.runtime === 'kubectl' ? h(A.Field, { label: 'Namespace', bind: f.bind('namespace'), hint: 'kubectl cannot pass a password safely: use a login without one inside the pod.' }) : null,
-      pg ? h(A.Field, { label: 'TLS (sslmode)', bind: f.bind('sslmode'), options: [['', 'Default (prefer)'], ['disable', 'disable'], ['require', 'require'], ['verify-ca', 'verify-ca'], ['verify-full', 'verify-full']] }) : null);
+      pg && v.runtime ? pgTls : null);
   }
   function msOptions(v) {
     if (v.engine !== 'sqlserver') return null;
@@ -755,7 +756,7 @@
         h(CopyButton, { text: w[2] }),
         h('p', { className: 'mb-hint' }, 'The machine must reach ' + made.install.url + '. Agent CA fingerprint (SHA-256): ' + made.install.ca_fingerprint));
     }
-    return h(A.FormDialog, { title: 'Add an agent', icon: 'server', onClose: p.onClose, submitLabel: 'Create install command',
+    return h(A.FormDialog, { title: 'Add an agent', icon: 'server', onClose: p.onClose, submitLabel: 'Create install command', stayOpen: true,
       description: 'An agent backs up the machine it runs on (files, databases, VMs and containers) through this hub. It only connects out to the hub.',
       onSubmit: function () { return post('/agents/tokens', { name: f.v.name.trim(), hours: num(f.v.hours, 24) }); },
       onDone: function (x) { setMade(x); if (p.onDone) p.onDone(); } },
@@ -840,7 +841,7 @@
         : { name: v.name.trim(), kind: kind, agent_id: v.agent_id, url: address(), username: v.username.trim(), password: v.password, fingerprint: v.fingerprint };
       return body;
     }
-    return h(A.FormDialog, { inline: p.inline, title: x ? 'Edit ' + x.name : 'Add ' + (vmw ? 'a VMware host or vCenter' : kind === 'hyperv' ? 'a Hyper-V host' : 'an XCP-ng pool'), icon: 'server', width: 680, onClose: p.onClose, submitLabel: x ? 'Save' : kind === 'xcpng' ? 'Add pool' : 'Add host',
+    return h(A.FormDialog, { inline: p.inline, title: x ? 'Edit ' + x.name : 'Add ' + (vmw ? 'a VMware host or vCenter' : kind === 'hyperv' ? 'a Hyper-V host' : 'an XCP-ng pool'), icon: 'server', width: 760, onClose: p.onClose, submitLabel: x ? 'Save' : kind === 'xcpng' ? 'Add pool' : 'Add host',
       description: desc, disabled: !ready, testDisabled: !ready,
       onSubmit: function () { var body = hvBody(); return x ? put('/hypervisors/' + x.id, body) : post('/hypervisors', body); },
       onTest: function () { return post('/hypervisors/test' + (x ? '?id=' + encodeURIComponent(x.id) : ''), hvBody()); },

@@ -238,8 +238,11 @@
     if (p.options) ctl = h('select', common, p.options.map(function (o) { return h('option', { key: o[0], value: o[0] }, o[1]); }));
     else if (p.multiline) ctl = h('textarea', Object.assign({ rows: p.rows || 4 }, common));
     else ctl = h('input', Object.assign({ type: p.type || 'text', inputMode: p.inputMode }, common));
+    /* Always three parts, head (label, "?" and its help), control and hint,
+       so fields side by side (.app-grid2) share rows and line up. */
     var label = p.help ? h('div', { className: 'app-label' }, h('label', { htmlFor: id }, p.label), h(HelpButton, { open: open, label: p.label, onClick: toggle })) : h('label', { htmlFor: id }, p.label);
-    return h('div', { className: 'mb-field' }, label, open ? h('div', { className: 'app-help', role: 'note' }, p.help) : null, ctl, p.hint ? h('span', { className: 'mb-hint' }, p.hint) : null);
+    return h('div', { className: 'mb-field' }, h('div', { className: 'app-field-head' }, label, open ? h('div', { className: 'app-help', role: 'note' }, p.help) : null), ctl,
+      h('span', { className: 'mb-hint' + (p.hint ? '' : ' app-hint-none') }, p.hint || null));
   }
   function Check(p) {
     var o = useOpen(), open = o[0], toggle = o[1];
@@ -307,7 +310,13 @@
     function submit(e) {
       if (e) e.preventDefault();
       if (blocked) return;
-      act.run(p.onSubmit().then(function (r) { if (p.onDone) p.onDone(r); }));
+      /* Done: a dialog closes by itself (no Cancel needed), before onDone,
+         which may open the next one (a secret shown once). stayOpen: the
+         dialog shows the result itself (an install command). */
+      act.run(p.onSubmit().then(function (r) {
+        if (!p.inline && !p.stayOpen && p.onClose) p.onClose();
+        if (p.onDone) p.onDone(r);
+      }));
     }
     function test() {
       var k = p.testKey;

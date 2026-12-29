@@ -8,6 +8,15 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases before
 
 ## Unreleased
 
+- Dialogs close by themselves once they have saved (adding a database
+  server, a hypervisor, a schedule, a policy, a channel, a user…); until
+  now they stayed open until Cancel. *Add an agent* stays open to show its
+  install command.
+- Dialogs take the width they are made for (the database and hypervisor
+  dialogs are wider), always fit the window with their buttons visible
+  (also on a phone), and fields side by side line up even when a label
+  takes two lines. Narrow dialogs stack their fields in one column.
+
 ## [1.2.4] - 2026-12-28
 
 Every hub is complete after installing or upgrading: the programs all its
