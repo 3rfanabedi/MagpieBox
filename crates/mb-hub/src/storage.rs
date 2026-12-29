@@ -69,6 +69,10 @@ pub enum Spec {
         /// Extra mount options, e.g. `vers=4.2`.
         #[serde(default)]
         options: String,
+        /// A folder inside the export (empty: its top; not written, so older hubs read it), chosen with the
+        /// folder picker.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        path: String,
     },
     /// SMB/CIFS share, mounted by the hub while a job runs. The password is
     /// the secret (empty: guest).
@@ -81,6 +85,9 @@ pub enum Spec {
         domain: String,
         #[serde(default)]
         options: String,
+        /// A folder inside the share (empty: its top; not written, so older hubs read it).
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        path: String,
     },
     /// SFTP with an SSH key the hub generates (or one pasted as the secret).
     /// The server's host key is pinned and must be confirmed by an admin.
@@ -254,6 +261,15 @@ fn ident(field: &str, v: &str, allow_empty: bool) -> HubResult<String> {
 
 /// A path inside the storage: relative, no `..`, no leading or trailing `/`
 /// (a leading `/` is kept when `absolute_ok` and given).
+/// `/folder` for a folder inside a share, nothing for its top.
+fn sub_suffix(path: &str) -> String {
+    if path.is_empty() {
+        String::new()
+    } else {
+        format!("/{path}")
+    }
+}
+
 fn sub_path(field: &str, v: &str, absolute_ok: bool) -> HubResult<String> {
     let v = plain(field, v, 1024)?;
     let abs = absolute_ok && v.starts_with('/');
@@ -353,6 +369,7 @@ impl Spec {
                 server,
                 export,
                 options,
+                path,
             } => {
                 let export = sub_path("export", export, true)?;
                 if !export.starts_with('/') {
@@ -362,6 +379,7 @@ impl Spec {
                     server: host("server", server)?,
                     export,
                     options: mount_options(options)?,
+                    path: sub_path("path", path, false)?,
                 }
             }
             Spec::Smb {
@@ -370,6 +388,7 @@ impl Spec {
                 username,
                 domain,
                 options,
+                path,
             } => {
                 let share = sub_path("share", share, false)?;
                 if share.is_empty() {
@@ -381,6 +400,7 @@ impl Spec {
                     username: ident("username", username, true)?,
                     domain: ident("domain", domain, true)?,
                     options: mount_options(options)?,
+                    path: sub_path("path", path, false)?,
                 }
             }
             Spec::Sftp {
@@ -558,8 +578,18 @@ impl Spec {
     pub fn location(&self, id: &str) -> String {
         match self {
             Spec::LocalPath { path } => path.clone(),
-            Spec::Nfs { server, export, .. } => format!("{server}:{export}"),
-            Spec::Smb { server, share, .. } => format!("//{server}/{share}"),
+            Spec::Nfs {
+                server,
+                export,
+                path,
+                ..
+            } => format!("{server}:{export}{}", sub_suffix(path)),
+            Spec::Smb {
+                server,
+                share,
+                path,
+                ..
+            } => format!("//{server}/{share}{}", sub_suffix(path)),
             Spec::Sftp {
                 host,
                 port,
@@ -1025,6 +1055,7 @@ impl Session {
                 server,
                 export,
                 options,
+                path,
             } => {
                 let at = mount_at(self);
                 let mut o = vec![
@@ -1044,7 +1075,7 @@ impl Session {
                     &o.join(","),
                 )
                 .await?;
-                self.access = Access::Dir(at);
+                self.access = Access::Dir(inside_share(&at, path, writable)?);
             }
             Spec::Smb {
                 server,
@@ -1052,6 +1083,7 @@ impl Session {
                 username,
                 domain,
                 options,
+                path,
             } => {
                 let at = mount_at(self);
                 let mut cred = String::new();
@@ -1091,7 +1123,7 @@ impl Session {
                     &o.join(","),
                 )
                 .await?;
-                self.access = Access::Dir(at);
+                self.access = Access::Dir(inside_share(&at, path, writable)?);
             }
             Spec::Rest {
                 url,
@@ -1692,11 +1724,6 @@ pub async fn list_folders(
     secret: Option<&str>,
     rel: &str,
 ) -> HubResult<Vec<String>> {
-    if !is_rclone(spec) {
-        return Err(bad(
-            "folders can be listed for WebDAV, Google Drive, OneDrive and rclone remotes",
-        ));
-    }
     let rel = rel.trim().trim_matches('/');
     if rel.split('/').any(|c| c == ".." || c == ".")
         || rel.chars().any(char::is_control)
@@ -1704,7 +1731,117 @@ pub async fn list_folders(
     {
         return Err(bad("the folder must be a plain path such as Backups/hub"));
     }
-    lsf(state, spec, secret, rel).await
+    match spec {
+        Spec::Webdav { .. } | Spec::Gdrive { .. } | Spec::Onedrive { .. } | Spec::Rclone { .. } => {
+            lsf(state, spec, secret, rel).await
+        }
+        // The hub's own folders, from the top (`rel` is the path without
+        // its leading /).
+        Spec::LocalPath { .. } => {
+            let dir = Path::new("/").join(rel);
+            let top = rel.is_empty();
+            tokio::task::spawn_blocking(move || list_dir(&dir, top))
+                .await
+                .map_err(|e| HubError::Internal(e.into()))?
+        }
+        // Mounted read-only for the moment it takes to list them.
+        Spec::Nfs { .. } | Spec::Smb { .. } => {
+            let mut top = spec.clone();
+            if let Spec::Nfs { path, .. } | Spec::Smb { path, .. } = &mut top {
+                path.clear();
+            }
+            let mut session = Session::open_trial(state, &top, Mode::Source, secret).await?;
+            let r = match &session.access {
+                Access::Dir(d) => {
+                    let dir = d.join(rel);
+                    tokio::task::spawn_blocking(move || list_dir(&dir, false))
+                        .await
+                        .map_err(|e| HubError::Internal(e.into()))
+                        .and_then(|r| r)
+                }
+                Access::Backend { .. } => Err(bad("not a share")),
+            };
+            session.close(state).await;
+            r
+        }
+        // Through rclone, below the bucket, container or home folder.
+        Spec::Sftp { .. }
+        | Spec::S3 { .. }
+        | Spec::B2 { .. }
+        | Spec::Azure { .. }
+        | Spec::Gcs { .. } => {
+            let mut at = spec.clone();
+            match &mut at {
+                Spec::Sftp {
+                    host,
+                    port,
+                    path,
+                    host_key,
+                    host_key_confirmed,
+                    ..
+                } => {
+                    if secret.is_none() {
+                        return Err(bad(
+                            "MagpieBox makes this connection's SSH key when you save it: put the key on the server, \
+                             then choose the folder with Change on the storage page",
+                        ));
+                    }
+                    // Only for this listing, as for the connection test.
+                    if host_key.is_empty() || !*host_key_confirmed {
+                        let (key, _) = scan_host_key(state, host, *port).await?;
+                        *host_key = key;
+                        *host_key_confirmed = true;
+                    }
+                    // An absolute folder (`/srv/…`) is browsed from the
+                    // server's top, a relative one from the user's home.
+                    *path = if path.starts_with('/') {
+                        format!("/{rel}")
+                    } else {
+                        rel.to_string()
+                    };
+                }
+                Spec::S3 { prefix, .. }
+                | Spec::B2 { prefix, .. }
+                | Spec::Azure { prefix, .. }
+                | Spec::Gcs { prefix, .. } => *prefix = rel.to_string(),
+                _ => {}
+            }
+            let target = remote_path(&at);
+            lsf(state, &at, secret, &target).await
+        }
+        Spec::Rest { .. } | Spec::Peer { .. } => Err(bad(
+            "a rest-server or a linked hub keeps its own folders: there is nothing to choose",
+        )),
+    }
+}
+
+/// Sub-folders of a directory, for the folder picker: not hidden ones, not
+/// links; at the hub's top not its system folders. At most 1000.
+fn list_dir(dir: &Path, top: bool) -> HubResult<Vec<String>> {
+    const SYSTEM: [&str; 8] = [
+        "proc",
+        "sys",
+        "dev",
+        "run",
+        "boot",
+        "lost+found",
+        "bin",
+        "sbin",
+    ];
+    let rd = match std::fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(HubError::NotFound),
+        Err(e) => return Err(bad(format!("cannot open {}: {e}", dir.display()))),
+    };
+    let mut v: Vec<String> = rd
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| !n.starts_with('.') && !(top && SYSTEM.contains(&n.as_str())))
+        .collect();
+    v.sort_by_key(|n| n.to_lowercase());
+    v.truncate(1000);
+    Ok(v)
 }
 
 /// What the connection's own folder holds, read-only: the test of a
@@ -1810,6 +1947,25 @@ fn explain_rclone(m: &str) -> String {
 }
 
 /// Path inside the rclone remote for this connection's data.
+/// The folder inside a mounted share that a connection uses; made when
+/// backups will be written there (a new folder chosen in the picker).
+fn inside_share(at: &Path, path: &str, writable: bool) -> HubResult<PathBuf> {
+    if path.is_empty() {
+        return Ok(at.to_path_buf());
+    }
+    let dir = at.join(path);
+    if writable && !dir.is_dir() {
+        std::fs::create_dir_all(&dir).map_err(|e| {
+            HubError::Unreachable(format!("cannot make the folder {path} on the share: {e}"))
+        })?;
+    } else if !dir.is_dir() {
+        return Err(HubError::Unreachable(format!(
+            "the folder {path} is not on the share"
+        )));
+    }
+    Ok(dir)
+}
+
 fn remote_path(spec: &Spec) -> String {
     match spec {
         Spec::Webdav { path, .. }
@@ -2028,6 +2184,40 @@ fn nfs_options(options: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_inside_a_share() {
+        let nfs = |path: &str| Spec::Nfs {
+            server: "nas.lan".into(),
+            export: "/srv/backup".into(),
+            options: String::new(),
+            path: path.into(),
+        };
+        assert_eq!(
+            nfs("").validated().unwrap().location("x"),
+            "nas.lan:/srv/backup"
+        );
+        let v = nfs("/hub/a/").validated().unwrap();
+        assert_eq!(v.location("x"), "nas.lan:/srv/backup/hub/a");
+        assert!(nfs("../etc").validated().is_err());
+        // Old settings without the field still read.
+        let old: Spec =
+            serde_json::from_str(r#"{"kind":"smb","server":"nas","share":"b"}"#).unwrap();
+        assert!(matches!(old, Spec::Smb { ref path, .. } if path.is_empty()));
+        assert!(!serde_json::to_string(&nfs("")).unwrap().contains("path"));
+
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(inside_share(d.path(), "", false).unwrap(), d.path());
+        assert!(
+            inside_share(d.path(), "new/one", false).is_err(),
+            "read-only: never made"
+        );
+        assert_eq!(
+            inside_share(d.path(), "new/one", true).unwrap(),
+            d.path().join("new/one")
+        );
+        assert!(d.path().join("new/one").is_dir());
+    }
 
     #[test]
     fn nfs_v3_gets_nolock_unless_locking_is_chosen() {

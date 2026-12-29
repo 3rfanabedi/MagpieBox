@@ -1014,7 +1014,12 @@ pub struct Folders {
 /// The folder picker: sub-folders of `path` on a cloud drive being added.
 pub async fn browse_new(state: &Arc<AppState>, caller: &Caller, t: Trial) -> HubResult<Folders> {
     caller.require(Permission::ManageDisks)?;
-    let spec = t.spec.validated()?;
+    // A folder on the hub is browsed from the top, whatever is typed.
+    let spec = match t.spec {
+        Spec::LocalPath { .. } => Spec::LocalPath { path: "/".into() },
+        s => s,
+    }
+    .validated()?;
     let secret = trial_secret(state, &spec, t.secret.as_deref(), t.id.as_deref()).await?;
     let secret = (!secret.is_empty()).then_some(secret.as_str());
     let path = t

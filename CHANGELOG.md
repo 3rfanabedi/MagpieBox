@@ -8,6 +8,25 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases before
 
 ## Unreleased
 
+## [1.2.6] - 2026-12-29
+
+Choose the folder of any storage. Agents and linked hubs need no upgrade.
+
+- **Choose a folder…** for every storage with folders, not only the cloud
+  drives: a folder on this hub, NFS and SMB shares, SFTP, and S3, B2,
+  Azure and Google Cloud Storage buckets. The hub lists the folders with
+  the details as typed (a share is mounted read-only for a moment), and a
+  new folder can be named.
+- NFS and SMB storage can use a folder inside the export or share
+  (*Folder inside the export / share*); it is made when the first backup
+  is written. Two storages may use different folders of the same share.
+
+#### Upgrading
+
+- Agents need upgrading: no. Agents from 1.2.5 keep working.
+- Linked hubs: hubs on 1.2.5 keep working with this one.
+- Rollback possible: yes (sudo mbctl upgrade --rollback); the database is unchanged. NFS or SMB storage saved with a folder inside the share is refused by 1.2.5: clear that folder before rolling back.
+
 ## [1.2.5] - 2026-12-29
 
 Use a folder on your own USB disk instead of erasing it, and dialogs that

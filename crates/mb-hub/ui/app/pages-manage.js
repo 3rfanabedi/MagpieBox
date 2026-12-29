@@ -14,8 +14,8 @@
   /* [field, label, placeholder, type?] — the same fields as the hub's Spec. */
   var KINDS = [
     { kind: 'local_path', title: 'Folder on this machine', help: 'An internal disk, or a share the operating system already mounts. The directory must exist.', fields: [['path', 'Directory', '/srv/backup']] },
-    { kind: 'nfs', title: 'NFS share', help: 'Mounted only while a job runs (soft mount: a dead server fails the job instead of hanging it). Needs nfs-common on the hub.', fields: [['server', 'Server', 'nas.lan'], ['export', 'Export', '/srv/backup'], ['options', 'Extra mount options (optional)', 'vers=4.2']] },
-    { kind: 'smb', title: 'SMB / Windows share', help: 'Mounted only while a job runs. Needs cifs-utils on the hub.', fields: [['server', 'Server', 'nas.lan'], ['share', 'Share', 'backup'], ['username', 'User (empty: guest)', ''], ['domain', 'Domain (optional)', ''], ['options', 'Extra mount options (optional)', 'vers=3.1.1']], secret: 'Password' },
+    { kind: 'nfs', title: 'NFS share', help: 'Mounted only while a job runs (soft mount: a dead server fails the job instead of hanging it). Needs nfs-common on the hub.', fields: [['server', 'Server', 'nas.lan'], ['export', 'Export', '/srv/backup'], ['path', 'Folder inside the export (optional)', 'magpiebox'], ['options', 'Extra mount options (optional)', 'vers=4.2']] },
+    { kind: 'smb', title: 'SMB / Windows share', help: 'Mounted only while a job runs. Needs cifs-utils on the hub.', fields: [['server', 'Server', 'nas.lan'], ['share', 'Share', 'backup'], ['username', 'User (empty: guest)', ''], ['domain', 'Domain (optional)', ''], ['path', 'Folder inside the share (optional)', 'magpiebox'], ['options', 'Extra mount options (optional)', 'vers=3.1.1']], secret: 'Password' },
     { kind: 'sftp', title: 'SFTP (SSH)', help: 'MagpieBox creates an SSH key for this connection and shows its public key for the server’s ~/.ssh/authorized_keys. You then confirm the server’s host key fingerprint.', fields: [['host', 'Host', 'backup.example.org'], ['port', 'Port', '22', 'number'], ['user', 'User', 'magpiebox'], ['path', 'Directory (relative: below the user’s home)', 'backups']], secret: 'Private key (optional; empty: MagpieBox creates one)', multiline: true },
     { kind: 'rest', title: 'restic rest-server', help: 'Choose append-only if the server runs with --append-only: MagpieBox then never deletes there, and old snapshots are removed by the server’s admin.', fields: [['url', 'URL', 'https://backup.lan:8000'], ['username', 'User (optional)', ''], ['ca_pem', 'Private CA certificate, PEM (optional)', '', 'multiline'], ['append_only', 'Append-only server', '', 'bool']], secret: 'Password' },
     { kind: 's3', title: 'S3 or S3-compatible', help: 'Amazon S3, MinIO, Wasabi, Cloudflare R2 and others. Use a key that can only reach this bucket.', fields: [['endpoint', 'Endpoint', 's3.amazonaws.com'], ['bucket', 'Bucket', 'magpiebox-backups'], ['prefix', 'Prefix (optional)', 'site1'], ['region', 'Region (optional)', 'eu-west-1'], ['access_key_id', 'Access key ID', '']], secret: 'Secret access key' },
@@ -76,12 +76,43 @@
     'rest.username': 'Only when the server uses --htpasswd-file.',
     ca_pem: 'Only for a server whose certificate your own CA signed: paste that CA’s certificate (PEM).'
   };
-  function kindFields(k, form) {
+  /* pick: (field) → a "Choose a folder…" button under that field. */
+  function kindFields(k, form, pick) {
     return k.fields.map(function (f) {
       var help = FIELD_HELP[k.kind + '.' + f[0]] || FIELD_HELP[f[0]];
       if (f[3] === 'bool') return h(A.Check, { key: f[0], label: f[1], bind: form.check(f[0]), help: help });
-      return h(A.Field, { key: f[0], label: f[1], placeholder: f[2], bind: form.bind(f[0]), help: help, options: Array.isArray(f[3]) ? f[3] : null, multiline: f[3] === 'multiline', type: f[3] === 'number' ? 'number' : 'text' });
+      var field = h(A.Field, { key: f[0], label: f[1], placeholder: f[2], bind: form.bind(f[0]), help: help, options: Array.isArray(f[3]) ? f[3] : null, multiline: f[3] === 'multiline', type: f[3] === 'number' ? 'number' : 'text',
+        hint: pick && PICK[k.kind] === f[0] ? h('button', { type: 'button', className: 'app-link-btn', onClick: function () { pick(f[0]); } }, h(MB.Icon, { name: 'folder', size: 13 }), ' Choose a folder…') : undefined });
+      return field;
     });
+  }
+
+  /* The field holding the folder of the kinds whose folders are chosen
+     in a dialog (the cloud drives have a Folder step of their own). */
+  var PICK = { local_path: 'path', nfs: 'path', smb: 'path', sftp: 'path', s3: 'prefix', b2: 'prefix', azure: 'prefix', gcs: 'prefix' };
+
+  /* Choose that folder: listed by the hub with the details as typed. */
+  function PickFolderDialog(p) {
+    var field = PICK[p.k.kind], typed = String(p.form.v[field] || '');
+    /* From the top: the hub's folders, or an SFTP folder typed as /srv/…
+       (otherwise SFTP starts in the user's home). */
+    var local = p.k.kind === 'local_path' || (p.k.kind === 'sftp' && typed.charAt(0) === '/');
+    var start = typed.replace(/^\/+|\/+$/g, '');
+    var ps = R.useState(start), path = ps[0], setPath = ps[1];
+    function list(rel) {
+      var spec = specFrom(p.k, p.form.v);
+      spec[field] = local ? '/' : '';
+      return post('/destinations/browse', { spec: spec, secret: p.form.v.secret || null, path: rel, id: p.id || null });
+    }
+    var shown = (local ? '/' : '') + path;
+    var hub = p.k.kind === 'local_path';
+    return h(A.Dialog, { title: 'Choose a folder', icon: 'folder', width: 620, onClose: p.onClose,
+      description: hub ? 'Folders on this hub.' : 'Folders on ' + (p.form.v.server || p.form.v.host || p.form.v.bucket || p.form.v.container || 'the storage') + ', read with the details you typed.',
+      footer: h(F, null, h(MB.Button, { onClick: p.onClose }, 'Cancel'),
+        h(MB.Button, { variant: 'primary', icon: 'check', disabled: hub && !path, onClick: function () { p.form.put(field, shown); p.onClose(); } }, 'Use this folder')) },
+      h(FolderPicker, { list: list, path: path, onPath: setPath, rootIcon: hub ? 'server' : 'cloud', rootLabel: hub ? 'This hub' : local ? 'Top' : p.k.kind === 'sftp' ? 'Home' : 'Top',
+        newNote: hub ? 'It does not exist yet: create it on the hub first (mkdir), or choose another.' : 'It does not exist yet: MagpieBox makes it with the first backup.' }),
+      h('div', { className: 'app-picker-chosen' }, 'Data goes to: ', h('b', { className: 'mb-mono' }, shown || 'the top')));
   }
 
   /* Kinds whose folders the hub can list (rclone): their folder is picked
@@ -219,6 +250,7 @@
     var ks = R.useState(d ? (d.settings || {}).kind : preset), kind = ks[0], setKind = ks[1], form = A.useForm(start), act = A.useAction();
     var ss = R.useState(0), step = ss[0], setStep = ss[1], ms = R.useState(null), made = ms[0], setMade = ms[1];
     var ns = R.useState(null), note = ns[0], setNote = ns[1];
+    var pk = R.useState(null), picking = pk[0], setPicking = pk[1];
     var k = kind && !sourceMode ? kindOf(kind) : null, other = kind && !k ? kinds.filter(function (o) { return o[0] === kind; })[0] : null;
     var browse = k && BROWSE[k.kind];
     var v = form.v;
@@ -308,7 +340,8 @@
           if (!k) return null;
           return h(F, null,
             h('p', { className: 'mb-t2' }, k.help),
-            h('div', { className: 'app-grid2' }, kindFields(fields, form)),
+            h('div', { className: 'app-grid2' }, kindFields(fields, form, PICK[k.kind] ? function (f) { setPicking(f); } : null)),
+            picking ? h(PickFolderDialog, { k: k, form: form, id: d && d.id, onClose: function () { setPicking(null); } }) : null,
             k.secret ? h(A.Field, { label: k.secret, bind: form.bind('secret'), multiline: k.multiline, type: k.multiline ? undefined : 'password', hint: editing ? 'Leave it empty to keep the stored one. A new one replaces it; stored encrypted, never shown.' : 'Stored encrypted in the vault after you save, and never shown again.' }) : null,
             editing && k.kind === 'sftp' ? h('p', { className: 'mb-hint' }, 'A new host or port: confirm the server’s host key again on the location’s page after saving.') : null,
             davHint(k, v),

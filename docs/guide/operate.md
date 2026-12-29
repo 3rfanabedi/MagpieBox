@@ -150,7 +150,16 @@ demand. A destination that stops answering raises `destination.unreachable`
 and recovers by itself.
 
 Storage is added in one place, **Disks & storage** (*Add storage*), and
-stores backups. To change it (a new address, user, password or folder),
+stores backups. **The folder** it uses is chosen, not only typed: cloud
+drives (Nextcloud, ownCloud, WebDAV, Google Drive, OneDrive, rclone) have a
+*Folder* step after the connection test; a folder on this hub, NFS and SMB
+shares (*Folder inside the export / share*), SFTP and the buckets of S3,
+B2, Azure and GCS (*Prefix*) have *Choose a folder…* under that field. It
+lists the folders with the details as typed (a share is mounted read-only
+for the moment it takes) and can name a new folder, which is made with the
+first backup (on this hub, create it first). An SFTP connection whose key
+MagpieBox makes lists its folders once saved and the key is on the server
+(*Change details*). To change it (a new address, user, password or folder),
 choose *Change details* on its page, or *Edit* beside it under Sources:
 the steps of *Add storage* without the kind: test, pick the folder, save.
 Leave the password empty to keep the stored one. Point storage that holds

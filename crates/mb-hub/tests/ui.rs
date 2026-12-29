@@ -8,6 +8,7 @@
 //! unless `MB_REQUIRE_CHROMIUM=1`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
+#![recursion_limit = "256"]
 
 use std::{path::PathBuf, process::Stdio, time::Duration};
 
@@ -390,7 +391,18 @@ async fn pages_open_and_the_plug_in_assistant_follows_a_disk() {
             { "set": ["Directory", "/nonexistent/magpiebox-wizard"] },
             { "click": "Test connection" },
             { "wait_for": "Not connected" },
-            { "set": ["Directory", place] },
+            // The folder is chosen from the hub's folders, starting at
+            // what is typed.
+            { "set": ["Directory", hub._dir.path()] },
+            { "click": "Choose a folder" },
+            { "wait_for": "Folders on this hub" },
+            { "wait_for": "wizard-nas" },
+            { "click": "wizard-nas" },
+            { "wait_for": place.display().to_string() },
+            { "check": true },
+            { "shot": "storage-folder-picker" },
+            { "click": "Use this folder" },
+            { "absent": "Folders on this hub" },
             { "wait_for": "The details changed" },
             { "click": "Test again" },
             { "wait_for": "the hub can write there" },

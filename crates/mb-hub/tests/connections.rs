@@ -477,6 +477,27 @@ async fn rest_webdav_s3_round_trips_append_only_and_unreachable() {
         )
         .await;
     round_trip(&hub, &source, &src, &s3, "s3").await;
+    // Folders of the bucket, through rclone, for the folder picker.
+    let s3_spec = json!({ "kind": "s3", "endpoint": format!("http://127.0.0.1:{s3_port}"), "bucket": "bucket", "prefix": "",
+                          "region": "us-east-1", "access_key_id": key_id });
+    let (s, r) = hub
+        .post(
+            "/api/v1/destinations/browse",
+            json!({ "spec": s3_spec, "secret": key, "path": "" }),
+        )
+        .await;
+    assert_eq!(
+        (s, &r["folders"]),
+        (StatusCode::OK, &json!(["site1"])),
+        "{r}"
+    );
+    let (_, r) = hub
+        .post(
+            "/api/v1/destinations/browse",
+            json!({ "spec": s3_spec, "secret": key, "path": "site1" }),
+        )
+        .await;
+    assert_eq!(r["folders"], json!(["magpiebox", "magpiebox-hub"]), "{r}");
 
     if let Some(rs) = &rest_server {
         // rest-server: repositories one level deep.
@@ -709,6 +730,32 @@ async fn wizard_tests_details_before_saving_and_lists_folders() {
         .post("/api/v1/destinations/test", json!({ "spec": local }))
         .await;
     assert_eq!(r["ok"], true, "{r}");
+    // Its folder is chosen from the hub's own folders, from the top.
+    std::fs::create_dir_all(dir.join("photos")).unwrap();
+    std::fs::create_dir_all(dir.join(".hidden")).unwrap();
+    let rel = dir.strip_prefix("/").unwrap().display().to_string();
+    let (s, r) = hub
+        .post(
+            "/api/v1/destinations/browse",
+            json!({ "spec": { "kind": "local_path", "path": "" }, "path": rel }),
+        )
+        .await;
+    assert_eq!(
+        (s, &r["folders"]),
+        (StatusCode::OK, &json!(["photos"])),
+        "{r}"
+    );
+    let (_, r) = hub
+        .post(
+            "/api/v1/destinations/browse",
+            json!({ "spec": { "kind": "local_path", "path": "" }, "path": "" }),
+        )
+        .await;
+    let top = r["folders"].as_array().unwrap();
+    assert!(
+        top.contains(&json!("tmp")) && !top.contains(&json!("proc")),
+        "{r}"
+    );
     // A rest-server is never a source; an unreachable one is not connected.
     let rest = json!({ "kind": "rest", "url": "http://127.0.0.1:1" });
     let (_, r) = hub
@@ -1208,6 +1255,20 @@ async fn sftp_with_generated_key_and_confirmed_host_key() {
     assert!(
         ssh.join(format!("files/magpiebox/repos/{source}/config"))
             .exists()
+    );
+    // Its folders, with the stored key: from the top for an absolute path.
+    let files = ssh.join("files");
+    let (s, r) = hub
+        .post(
+            "/api/v1/destinations/browse",
+            json!({ "spec": { "kind": "sftp", "host": "127.0.0.1", "port": port, "user": "root", "path": "/" },
+                    "id": id, "path": files.strip_prefix("/").unwrap() }),
+        )
+        .await;
+    assert_eq!(
+        (s, &r["folders"]),
+        (StatusCode::OK, &json!(["magpiebox", "magpiebox-hub"])),
+        "{r}"
     );
     // The private key never appears in the API.
     let all = hub.get("/api/v1/destinations").await.to_string();
