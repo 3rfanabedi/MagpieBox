@@ -85,4 +85,5 @@ Copy the release's tarball, `SHA256SUMS` and `SHA256SUMS.sig` from the
 GitHub release to the machine and run
 `sudo bash install.sh --tarball magpiebox-X.Y.Z-linux-amd64.tar.gz` (or
 `sudo mbctl upgrade --tarball ...`). The signature is checked the same way.
-The installer ISO installs from the copy on the ISO.
+The installer ISO installs from the copy on the ISO; only 1.x.0 releases
+have one, so install from the last ISO and upgrade with the newer tarball.

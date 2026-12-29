@@ -120,6 +120,9 @@ Useful options (`bash install.sh --help` lists them all):
 ## Option 2: the installer ISO (a new machine or VM)
 
 `magpiebox-<version>-amd64.iso` installs Debian 13 and MagpieBox in one go.
+It comes with each new version (1.3.0, 1.4.0, …), not with the fix
+releases in between (1.3.1, 1.3.2): take the newest release that has one,
+then upgrade from the web UI or with `sudo mbctl upgrade`.
 Write it to a USB stick (`dd if=magpiebox-….iso of=/dev/sdX bs=4M`, or a
 tool such as Balena Etcher), or attach it to a VM, and boot it (BIOS or
 UEFI). Choose **Install MagpieBox … (erases a disk)**; the menu waits for

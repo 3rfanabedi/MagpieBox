@@ -8,6 +8,10 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases before
 
 ## Unreleased
 
+- The installer ISO comes with each new 1.x version (1.3.0, 1.4.0, …),
+  no longer with every fix release; a new machine installs from the last
+  ISO and upgrades.
+
 - **A folder on your own USB disk.** A disk you already use for your own
   files no longer has to be erased: on its page, *Keep my files, use a
   folder* lets you pick or name a folder on it (ext4, XFS, Btrfs, NTFS or
