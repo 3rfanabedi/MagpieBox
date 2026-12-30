@@ -165,6 +165,10 @@ async fn start_named(name: &str) -> Hub {
 }
 
 async fn start_with(name: &str, restic: Option<PathBuf>) -> Hub {
+    start_custom(name, restic, |_| {}).await
+}
+
+async fn start_custom(name: &str, restic: Option<PathBuf>, tweak: impl FnOnce(&mut Config)) -> Hub {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().to_path_buf();
@@ -183,6 +187,7 @@ async fn start_with(name: &str, restic: Option<PathBuf>) -> Hub {
     if let Some(r) = restic {
         cfg.backup.restic = r;
     }
+    tweak(&mut cfg);
     let fake = FakeDisks::with_data_root(root.join("disks"));
     let hub = app::build_with_backend(
         cfg,
@@ -253,6 +258,14 @@ async fn start_with(name: &str, restic: Option<PathBuf>) -> Hub {
         _dir: dir,
     }
 }
+
+/// Every page has a Help link to its page of docs/help, for the version the
+/// hub runs, opening in a new tab (scripts/help-check.py checks the map).
+const HELP_LINK: &str = "(function () { var a = document.querySelector('a.app-top-help'); \
+    if (!a) throw new Error('no Help link on ' + location.hash); \
+    var m = /^https:\\/\\/github\\.com\\/3rfanabedi\\/MagpieBox\\/blob\\/(v\\d+\\.\\d+\\.\\d+|main)\\/docs\\/help\\/[A-Za-z-]+\\.md(#[a-z0-9-]+)?$/.test(a.href); \
+    if (!m || a.target !== '_blank' || !/noopener/.test(a.rel)) throw new Error('bad Help link ' + a.href + ' on ' + location.hash); \
+    return location.hash + ' -> ' + a.href.split('/docs/help/')[1]; })()";
 
 #[tokio::test(flavor = "multi_thread")]
 async fn pages_open_and_the_plug_in_assistant_follows_a_disk() {
@@ -346,6 +359,7 @@ async fn pages_open_and_the_plug_in_assistant_follows_a_disk() {
                 json!({ "go": p }),
                 json!({ "wait_for": t }),
                 json!({ "check": true }),
+                json!({ "js": HELP_LINK }),
             ]
         })
         .collect();
@@ -1809,4 +1823,590 @@ async fn dialogs_fit_line_up_and_close_after_saving() {
         ]);
     }
     hub.browse(Value::Array(steps), 1440, async |_| {}).await;
+}
+
+/// The screenshots of the help pages (`docs/help/img`), from a demo hub:
+/// `scripts/help-shots.sh` runs this. Each shot is named after the help
+/// page that shows it; `scripts/help-check.py` checks that every image a
+/// help page uses exists.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "makes the help screenshots"]
+async fn help_screenshots() {
+    if std::env::var_os("MB_UI_SHOTS").is_none() || !chromium_present() {
+        eprintln!("MB_UI_SHOTS not set or no Chromium; skipping");
+        return;
+    }
+    // Example addresses: the screenshots are public, this machine's own
+    // names and addresses never appear in them (MB_UI_FORBID checks).
+    let demo = |agents: &'static str| {
+        move |c: &mut Config| {
+            c.agents.public_url = Some(agents.into());
+        }
+    };
+    let hub = start_custom(
+        "home-office",
+        None,
+        demo("https://backup.home.example:8444"),
+    )
+    .await;
+    for _ in 0..200 {
+        if hub.get("/api/v1/backup/status").await["available"] == true {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    hub.post("/api/v1/allow-rules", json!({ "kind": "any_usb" }))
+        .await;
+
+    // Two registered USB disks: MBX-01 plugged in, MBX-02 on the shelf.
+    let mut disks = vec![];
+    for (dev, serial, model) in [
+        ("sdb", "WX41D29KXN7T", "WD Elements 25A3"),
+        ("sdc", "NAB4KQ7R", "Seagate Expansion HDD"),
+    ] {
+        let mut disk = blank_usb_disk(dev, serial, SIZE);
+        disk.model = Some(model.into());
+        hub.fake.plug(disk, healthy_smart(serial));
+        let d = hub
+            .wait_device(|d| d["device"]["name"] == dev && d["status"] == "new")
+            .await;
+        let id = d["disk_id"].as_str().unwrap().to_string();
+        hub.quick_scan(&id).await;
+        let (s, b) = hub
+            .post(
+                &format!("/api/v1/disks/{id}/approve-format"),
+                json!({ "serial": serial, "size": "4.00 TB", "erase": "", "filesystem": "ext4" }),
+            )
+            .await;
+        assert_eq!(s, StatusCode::ACCEPTED, "{b}");
+        hub.wait_device(|d| d["device"]["name"] == dev && d["status"] == "ready")
+            .await;
+        disks.push(id);
+    }
+    let (mbx1, mbx2) = (disks[0].clone(), disks[1].clone());
+
+    // Online storage and four backup jobs with a month of history.
+    let root = std::path::Path::new("/srv/demo-data");
+    let nas = std::path::Path::new("/mnt/office-nas");
+    std::fs::create_dir_all(nas.join("Backups")).unwrap();
+    let (_, dest) = hub
+        .post(
+            "/api/v1/destinations",
+            json!({ "kind": "local_path", "name": "office-nas", "path": nas }),
+        )
+        .await;
+    let dest = dest["id"].as_str().unwrap().to_string();
+    let (_, pol) = hub
+        .post(
+            "/api/v1/policies",
+            json!({ "name": "daily, weekly, monthly", "keep_daily": 7, "keep_weekly": 4, "keep_monthly": 6 }),
+        )
+        .await;
+    let mut jobs = vec![];
+    let mut runs = vec![];
+    for name in ["documents", "photos", "website", "accounts"] {
+        let dir = root.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        for i in 0..20 {
+            std::fs::write(
+                dir.join(format!("{name}-{i:02}.txt")),
+                format!("{name} {i}\n").repeat(400),
+            )
+            .unwrap();
+        }
+        let (s, job) = hub
+            .post(
+                "/api/v1/backup-jobs",
+                json!({ "name": name, "paths": [dir], "policy_id": pol["id"],
+                        "bandwidth": if name == "photos" { json!({ "upload_kib": 2441, "download_kib": 0 }) } else { json!({}) } }),
+            )
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{job}");
+        let jid = job["id"].as_str().unwrap().to_string();
+        let (_, run) = hub
+            .post(
+                &format!("/api/v1/backup-jobs/{jid}/backup"),
+                json!({ "destination_id": dest }),
+            )
+            .await;
+        runs.push(run["id"].as_str().unwrap().to_string());
+        jobs.push(jid);
+    }
+    let wait_done = async |id: &str| {
+        for _ in 0..900 {
+            let st = hub.get(&format!("/api/v1/jobs/{id}")).await["job"]["state"].clone();
+            if ["succeeded", "failed", "partial"].contains(&st.as_str().unwrap_or("")) {
+                return st;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("job {id} did not end");
+    };
+    for id in &runs {
+        assert_eq!(wait_done(id).await, "succeeded");
+    }
+    // documents also to the USB disk that is plugged in.
+    let (_, run) = hub
+        .post(
+            &format!("/api/v1/backup-jobs/{}/backup", jobs[0]),
+            json!({ "destination_id": mbx1 }),
+        )
+        .await;
+    let usb_run = run["id"].as_str().unwrap().to_string();
+    wait_done(&usb_run).await;
+
+    // Schedules: nightly to the NAS, weekly to any shelf disk.
+    for (k, (jid, name)) in jobs
+        .iter()
+        .zip(["documents", "photos", "website", "accounts"])
+        .enumerate()
+    {
+        let (s, b) = hub
+            .post(
+                "/api/v1/schedules",
+                json!({ "name": format!("{name} nightly"), "source_id": jid, "cron": format!("{} 2 * * *", k * 15),
+                        "window_hours": 6, "targets": { "destinations": [dest] } }),
+            )
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
+    }
+    // MBX-02 goes on the shelf; its weekly schedule asks for it (due every
+    // minute until the request is open, then weekly).
+    let (s, b) = hub
+        .post(&format!("/api/v1/disks/{mbx2}/eject"), json!({}))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{b}");
+    let unplugged = hub.fake.unplug("sdc").unwrap();
+    for _ in 0..200 {
+        if hub.get(&format!("/api/v1/disks/{mbx2}")).await["disk"]["state"] == "on_shelf" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let weekly = |cron: &str| {
+        json!({ "name": "photos weekly offline copy", "source_id": jobs[1], "cron": cron,
+                "window_hours": 48, "targets": { "destinations": [mbx2] }, "eject_after": true })
+    };
+    let (s, sched) = hub.post("/api/v1/schedules", weekly("* * * * *")).await;
+    assert_eq!(s, StatusCode::CREATED, "{sched}");
+    let mut asked = false;
+    for _ in 0..240 {
+        let r = hub.get("/api/v1/plug-requests").await;
+        if r.as_array()
+            .is_some_and(|a| a.iter().any(|q| q["state"] == "open"))
+        {
+            asked = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    assert!(asked, "no plug request for MBX-02");
+    let c = Client::new();
+    let r = c
+        .put(format!(
+            "{}/api/v1/schedules/{}",
+            hub.base,
+            sched["id"].as_str().unwrap()
+        ))
+        .bearer_auth(&hub.token)
+        .json(&weekly("0 9 * * 6"))
+        .send()
+        .await
+        .unwrap();
+    assert!(r.status().is_success(), "{}", r.text().await.unwrap());
+
+    // A month of nightly runs: nearly all fine, one partial, one failed.
+    {
+        let db = rusqlite::Connection::open(hub._dir.path().join("data/hub.db")).unwrap();
+        let now = time::OffsetDateTime::now_utc();
+        for day in 1..40i64 {
+            for (k, first) in runs.iter().enumerate() {
+                let t = now - time::Duration::days(day) - time::Duration::minutes(k as i64 * 15);
+                let ts = t
+                    .format(&time::format_description::well_known::Rfc3339)
+                    .unwrap();
+                let (state, error) = match (day, k) {
+                    (12, 1) => ("partial", None),
+                    (5, 2) => (
+                        "failed",
+                        Some("storage unreachable: office-nas did not answer"),
+                    ),
+                    _ => ("succeeded", None),
+                };
+                db.execute(
+                    "INSERT INTO jobs (id, kind, state, source_id, destination_id, repo_id, requested_by, created_at, started_at, finished_at, restic_version, result, error)
+                     SELECT ?1, kind, ?2, source_id, destination_id, repo_id, 'scheduler', ?3, ?3, ?3, restic_version, result, ?5 FROM jobs WHERE id = ?4",
+                    rusqlite::params![format!("hist-{day}-{k}"), state, ts, first, error],
+                )
+                .unwrap();
+            }
+        }
+    }
+    let _ = (&unplugged, &mbx1);
+
+    let light = json!({ "js": "localStorage.setItem('mb-theme','light'); setTimeout(function(){ location.reload(); }, 50); 1", "wait": 2.5 });
+    // The text each page waits for is checked by the other UI tests; here
+    // a page gets time to load, and the images are looked at.
+    let page = |go: &str, _wait: &str, shot: &str, tall: u32| {
+        vec![
+            json!({ "go": go, "wait": 3 }),
+            json!({ "shot": shot, "exact": true, "tall": tall }),
+        ]
+    };
+    let mut steps = vec![json!({ "go": "overview" }), light.clone()];
+    for (go, wait, shot, tall) in [
+        ("overview", "Hub health", "overview", 1500),
+        ("disks/usb", "Shelf", "disks-usb", 1200),
+        (&*format!("disk/{mbx1}"), "MBX-01", "disk-page", 1300),
+        (
+            &*format!("disk/{mbx1}/backups"),
+            "MBX-01",
+            "disk-backups",
+            1000,
+        ),
+        (
+            &*format!("disk/{mbx1}/tools"),
+            "Surface scan",
+            "disk-tools",
+            1300,
+        ),
+        (
+            &*format!("disk/{mbx1}/history"),
+            "MBX-01",
+            "disk-history",
+            1000,
+        ),
+        ("disks/online", "office-nas", "disks-online", 1000),
+        ("disks/offline", "MBX-02", "disks-offline", 1000),
+        ("disks/plug", "MBX-02", "disks-plug", 1100),
+        ("disks/devices", "Allow-rules", "disks-devices", 1200),
+        ("disks/labels", "Disk labels", "disks-labels", 1100),
+        (
+            &*format!("storage/{dest}"),
+            "office-nas",
+            "storage-page",
+            1200,
+        ),
+        ("storage-new", "Kind of storage", "storage-new", 1100),
+        ("sources/all", "Sources ready", "sources", 1100),
+        ("source-new", "Kind of source", "source-new", 1100),
+        ("jobs/jobs", "documents", "jobs", 1100),
+        ("jobs/history", "documents", "jobs-history", 1100),
+        ("jobs/problems", "failed", "jobs-problems", 1000),
+        (
+            &*format!("source/{}", jobs[0]),
+            "documents",
+            "job-page",
+            1400,
+        ),
+        (
+            &*format!("source/{}/copies", jobs[0]),
+            "Copy rule",
+            "job-copies",
+            1200,
+        ),
+        (
+            &*format!("source/{}/runs", jobs[0]),
+            "documents",
+            "job-runs",
+            1100,
+        ),
+        (&*format!("job/{}", runs[0]), "succeeded", "run-page", 1400),
+        (
+            "schedules/calendar",
+            "past backups and planned runs",
+            "schedules-calendar",
+            1300,
+        ),
+        (
+            "schedules/schedules",
+            "documents nightly",
+            "schedules-list",
+            1100,
+        ),
+        (
+            "schedules/policies",
+            "daily, weekly, monthly",
+            "schedules-policies",
+            1000,
+        ),
+        (
+            "schedules/capacity",
+            "Capacity forecast",
+            "schedules-capacity",
+            1000,
+        ),
+        (
+            "verification/readback",
+            "Verification",
+            "verification",
+            1200,
+        ),
+        (
+            "verification/copies",
+            "Copies of every backup job",
+            "verification-copies",
+            1200,
+        ),
+        (
+            "verification/drills",
+            "Verification",
+            "verification-drills",
+            1000,
+        ),
+        (
+            "verification/reports",
+            "Disk ageing",
+            "verification-reports",
+            1400,
+        ),
+        ("catalogue/browse", "Snapshots", "catalogue", 1200),
+        ("catalogue/find", "Find a file", "catalogue-find", 900),
+        ("logs/events", "Activity", "logs", 1100),
+        ("logs/audit", "Audit log", "logs-audit", 1100),
+        (
+            "notifications/channels",
+            "Notifications",
+            "notifications",
+            1100,
+        ),
+        (
+            "notifications/routes",
+            "Notifications",
+            "notifications-routes",
+            1000,
+        ),
+        (
+            "notifications/recipients",
+            "Notifications",
+            "notifications-recipients",
+            1000,
+        ),
+        (
+            "notifications/log",
+            "Notifications",
+            "notifications-log",
+            1000,
+        ),
+        ("settings/account", "My account", "settings-account", 1000),
+        ("settings/tokens", "My API tokens", "settings-tokens", 900),
+        ("settings/users", "Users", "settings-users", 900),
+        ("settings/vault", "Vault", "settings-vault", 1000),
+        (
+            "settings/recovery",
+            "Recovery Kit",
+            "settings-recovery",
+            1200,
+        ),
+        ("settings/updates", "Updates", "settings-updates", 1000),
+        ("settings/about", "About this hub", "settings-about", 1300),
+        ("sites/links", "Linked hubs", "sites", 1000),
+        ("sites/hub", "This hub", "sites-hub", 1000),
+    ] {
+        steps.extend(page(go, wait, shot, tall));
+    }
+    hub.browse(Value::Array(steps), 1280, async |_| {}).await;
+    // The wizards and dialogs, step by step.
+    const NEXT: &str = "[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Next').click()";
+    let shot = |name: &str, tall: u32| json!({ "shot": name, "exact": true, "tall": tall });
+    let dialog = |name: &str| json!({ "shot": name, "exact": true, "el": ".mb-dialog" });
+    let next = json!({ "js": NEXT, "wait": 1 });
+    hub.browse(
+        json!([
+            { "go": "overview" },
+            light,
+            // Add storage: SFTP, then a folder on this machine.
+            { "go": "storage-new" },
+            { "click": "SFTP (SSH)" },
+            next,
+            shot("storage-new-sftp", 1300),
+            { "go": "logs", "wait": 1 },
+            { "go": "storage-new" },
+            { "click": "S3 or S3-compatible" },
+            next,
+            shot("storage-new-s3", 1300),
+            // Add a source: a machine with the agent, a database server.
+            { "go": "source-new" },
+            { "click": "Another machine" },
+            next,
+            shot("source-new-machine", 1000),
+            { "set": ["Name of the machine", "pve-01"] },
+            { "click": "Make the install command", "wait": 2 },
+            { "wait_for": "Waiting for pve-01 to connect" },
+            shot("source-new-machine-command", 1200),
+            { "go": "logs", "wait": 1 },
+            { "go": "source-new" },
+            { "click": "A database server" },
+            next,
+            shot("source-new-database", 1300),
+            // A backup job, every step.
+            { "go": "job-new", "wait": 3 },
+            shot("job-new-from", 1100),
+            { "click": "This hub" },
+            next,
+            { "set": ["Or type paths (one per line)", "/srv/demo-data/projects"] },
+            shot("job-new-what", 1200),
+            next,
+            { "tick": "Limit the network speed" },
+            { "set": ["Upload (Mbit/s)", "20"] },
+            shot("job-new-options", 1600),
+            next,
+            { "set": ["Store the backups on", "pick"] },
+            { "tick": "office-nas" },
+            { "wait_for": "Folder: the top" },
+            shot("job-new-store", 1300),
+            next,
+            shot("job-new-when", 1300),
+            next,
+            shot("job-new-keep", 1400),
+            next,
+            shot("job-new-review", 1400),
+            // The calendar: a day's runs.
+            { "go": "schedules/calendar", "wait": 3 },
+            { "js": "[...document.querySelectorAll('.app-cal2-day.is-past button')].pop().click()", "wait": 1.5 },
+            shot("schedules-calendar-day", 1500),
+            { "go": "logs", "wait": 1 },
+            { "go": "schedules/calendar", "wait": 3 },
+            { "click": "Week", "wait": 1.5 },
+            shot("schedules-calendar-week", 1100),
+            // Restore: a snapshot, and Find a file.
+            { "go": "catalogue/browse", "wait": 3 },
+            { "click": "Restore…", "wait": 1.5 },
+            shot("catalogue-restore", 1700),
+            { "go": "catalogue/find", "wait": 3 },
+            { "set": ["File or folder name", "documents-03"] },
+            { "click": "Search", "wait": 3 },
+            shot("catalogue-find-results", 1100),
+            // Notifications: add a channel; a copy rule.
+            { "go": "notifications/channels", "wait": 3 },
+            { "click": "Add channel", "wait": 1 },
+            { "set": ["Kind", "ntfy"] },
+            { "set": ["Name", "my phone"] },
+            dialog("notifications-add-channel"),
+            { "go": "verification/copies", "wait": 3 },
+            { "click": "Set rule", "wait": 1 },
+            { "set": ["Copies", "2"] },
+            { "set": ["Offsite", "1"] },
+            dialog("verification-copy-rule"),
+            { "go": "settings/users", "wait": 3 },
+        ]),
+        1280,
+        async |_| {},
+    )
+    .await;
+
+    // A new disk: checked first, then approved and formatted.
+    hub.fake.plug(
+        {
+            let mut d = blank_usb_disk("sdd", "ZR51K0P3", SIZE);
+            d.model = Some("Toshiba Canvio Basics".into());
+            d
+        },
+        healthy_smart("ZR51K0P3"),
+    );
+    let d = hub
+        .wait_device(|d| d["device"]["name"] == "sdd" && d["status"] == "new")
+        .await;
+    let fresh = d["disk_id"].as_str().unwrap().to_string();
+    hub.browse(
+        json!([
+            { "go": "overview" },
+            light,
+            { "go": format!("disk/{fresh}"), "wait": 3 },
+            shot("disk-new", 1200),
+            { "click": "Run the quick scan" },
+            { "wait_for": "The disk passed its check", "max": 60 },
+            shot("disk-new-scanned", 1200),
+            { "click": "Approve and format", "wait": 1 },
+            dialog("disk-approve-format"),
+            { "go": "overview", "wait": 3 },
+            shot("overview-attention", 900),
+        ]),
+        1280,
+        async |_| {},
+    )
+    .await;
+
+    // Two hubs linked as partners: home-office shares office-nas.
+    let b = start_custom(
+        "branch-office",
+        None,
+        demo("https://backup.branch.example:8444"),
+    )
+    .await;
+    b.browse(
+        json!([
+            { "go": "overview" },
+            light,
+            { "go": "sites" },
+            { "wait_for": "Linked hubs" },
+            { "click": "Link another hub" },
+            { "set": ["Find hubs on", "192.0.2.0/24"] },
+            { "set": ["The other hub", hub.base] },
+            { "click": "Partner" },
+            { "set": ["This hub’s address", b.base] },
+            shot("sites-link", 1200),
+            { "click": "Contact it", "wait": 2 },
+            { "wait_for": "Linking with home-office: compare the code" },
+            shot("sites-code", 1000),
+        ]),
+        1280,
+        async |_| {},
+    )
+    .await;
+    hub.browse(
+        json!([
+            { "go": "overview" },
+            light,
+            { "go": "sites" },
+            { "wait_for": "branch-office asks to link with this hub (partner)" },
+            shot("sites-request", 1000),
+            { "click": "Compare and approve" },
+            { "wait_for": "Compare this code", "max": 3 },
+            { "tick": "office-nas" },
+            { "set": ["Space it may use", "500"] },
+            dialog("sites-approve"),
+            { "click": "The code matches: link", "wait": 2 },
+        ]),
+        1280,
+        async |_| {},
+    )
+    .await;
+    b.browse(
+        json!([
+            { "go": "overview" },
+            light,
+            { "go": "sites" },
+            { "click": "Compare and confirm" },
+            { "click": "The code matches: link", "wait": 3 },
+            { "wait_for": "partner", "max": 5 },
+            { "go": "sites/links", "wait": 2 },
+            shot("sites-linked", 1000),
+            { "click": "home-office", "wait": 3 },
+            shot("site-page", 1300),
+            { "go": "disks/sites", "wait": 3 },
+            shot("disks-sites", 1000),
+        ]),
+        1280,
+        async |_| {},
+    )
+    .await;
+    let _ = b.stop.send(());
+
+    hub.browse(
+        json!([
+            { "go": "overview" },
+            light,
+            { "go": "overview" },
+            { "wait_for": "Hub health" },
+            { "shot": "overview-phone", "exact": true },
+        ]),
+        390,
+        async |_| {},
+    )
+    .await;
+
+    let _ = std::fs::remove_dir_all(root);
+    let _ = std::fs::remove_dir_all(nas);
+    let _ = hub.stop.send(());
 }

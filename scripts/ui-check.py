@@ -25,7 +25,15 @@ Each step is one JSON object:
   {"js": "expression"}               evaluate; printed
   {"shot": "name"}                   screenshot into $MB_UI_SHOTS (if set);
                                      the whole page, in window-tall pieces,
-                                     with "full": true or MB_UI_FULL=1
+                                     with "full": true or MB_UI_FULL=1.
+                                     "exact": true names it name.webp (no
+                                     step number, WebP, for the help pages);
+                                     "tall": N takes the page down to N
+                                     pixels; "el": "css" only that element.
+                                     With $MB_UI_FORBID (comma-separated),
+                                     an exact shot fails when the page or a
+                                     field shows one of those words (the
+                                     machine's own names and addresses)
 
 Every console error, warning or uncaught exception fails the run. Exit
 status 0 when every step passed; the first failure is printed and exits 1.
@@ -299,7 +307,39 @@ def main():
                 n += 1
                 os.makedirs(shots, exist_ok=True)
                 name = os.path.join(shots, '%02d-%s' % (n, st['shot']))
-                if os.environ.get('MB_UI_FULL') or st.get('full'):
+                if st.get('exact'):
+                    # For the help pages: a stable name, WebP (small), the
+                    # window, a taller part of the page, or one element.
+                    pg.pump(0.6)
+                    seen = pg.ev("document.body.innerText + ' ' + [...document.querySelectorAll('input,textarea,select')].map(function(e){return e.value;}).join(' ')") or ''
+                    for word in [w.strip() for w in os.environ.get('MB_UI_FORBID', '').split(',') if w.strip()]:
+                        if word in seen:
+                            failed = 'the page shows %r, which must not be in a public screenshot' % word
+                    opts = {'format': 'webp', 'quality': 85}
+                    if st.get('el'):
+                        r = pg.ev("(function(){var e=document.querySelector(%s); if(!e) return null; e.scrollIntoView({block:'center'}); var b=e.getBoundingClientRect(); return [b.left+scrollX,b.top+scrollY,b.width,b.height];})()" % json.dumps(st['el']))
+                        if not r:
+                            # Not a dialog after all (an inline form): the
+                            # window as it is, for a person to look at.
+                            print('note: nothing matches %s; the window instead' % st['el'], flush=True)
+                        else:
+                            pad = 8
+                            opts.update({'captureBeyondViewport': True, 'clip': {'x': max(0, r[0] - pad), 'y': max(0, r[1] - pad), 'width': r[2] + 2 * pad, 'height': r[3] + 2 * pad, 'scale': 1}})
+                    elif st.get('tall'):
+                        # A window as tall as the shot, so fixed parts (the
+                        # sidebar) reach the bottom too; then back to 900.
+                        tall = int(min(pg.call('Page.getLayoutMetrics')['cssContentSize']['height'], st['tall']))
+                        pg.call('Emulation.setDeviceMetricsOverride', {'width': width, 'height': max(tall, 900), 'deviceScaleFactor': 1, 'mobile': width < 700})
+                        pg.pump(0.5)
+                        tall = int(min(pg.call('Page.getLayoutMetrics')['cssContentSize']['height'], st['tall']))
+                        opts.update({'clip': {'x': 0, 'y': 0, 'width': width, 'height': tall, 'scale': 1}})
+                    if not failed:
+                        img = pg.call('Page.captureScreenshot', opts)
+                        open(os.path.join(shots, st['shot'] + '.webp'), 'wb').write(base64.b64decode(img['data']))
+                    if st.get('tall'):
+                        pg.call('Emulation.setDeviceMetricsOverride', {'width': width, 'height': 900, 'deviceScaleFactor': 1, 'mobile': width < 700})
+                        pg.pump(0.3)
+                elif os.environ.get('MB_UI_FULL') or st.get('full'):
                     # The whole page, not only the window, in pieces one
                     # window tall (for reviews): name-1.png, name-2.png, ...
                     tall = min(pg.call('Page.getLayoutMetrics')['cssContentSize']['height'], 12000)

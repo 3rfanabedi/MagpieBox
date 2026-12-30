@@ -143,7 +143,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: sudo apt-get update && sudo apt-get install -y shellcheck
-      - run: shellcheck packaging/install.sh scripts/build-release.sh packaging/iso/build-iso.sh packaging/iso/firstboot.sh packaging/snmp/magpiebox-snmp.sh
+      - run: shellcheck packaging/install.sh scripts/build-release.sh packaging/iso/build-iso.sh packaging/iso/firstboot.sh packaging/snmp/magpiebox-snmp.sh scripts/help-shots.sh
       # A 1.x.0 version brings a new ISO: the README's download link must
       # point at it before it is released.
       - name: README links the ISO of a new 1.x version
@@ -155,6 +155,37 @@ jobs:
                 || { echo "::error::$v gets an ISO: point the README's ISO link at v$v"; exit 1; } ;;
             *) echo "$v: a small update, no ISO" ;;
           esac
+
+  # Every page of the app has help, every help link and picture exists, each
+  # release says where its help is, and a change users can see brings its
+  # help (docs/help/writing-help.md).
+  help:
+    name: Help (docs/help keeps up with the app)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Help pages, help map and changelog
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          range=""
+          if [ "$EVENT" = pull_request ]; then
+            range="$PR_BASE...$PR_HEAD"
+          elif [ "$EVENT" = push ] && [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] \
+               && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            range="$BEFORE..$HEAD"
+          fi
+          if [ -n "$range" ]; then
+            python3 scripts/help-check.py --diff "$range"
+          else
+            python3 scripts/help-check.py
+          fi
 
   deny:
     name: cargo-deny (licences, advisories, sources)

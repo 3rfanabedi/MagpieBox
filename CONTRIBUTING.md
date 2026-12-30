@@ -62,6 +62,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo deny check        # licences, RustSec advisories, sources
+scripts/help-check.py   # the help keeps up with the app (docs/help)
 ```
 
 Tests that touch files should also pass as an unprivileged user, because
@@ -81,6 +82,12 @@ decisions are recorded in [`docs/adr/`](docs/adr/).
 
 - Keep each pull request to one topic, with tests for new behaviour and
   updated docs (`docs/guide/`) when users will notice the change.
+- **Every change users can see brings its help**: a section in
+  [`docs/help/`](docs/help/README.md) that says how to use it, with a
+  screenshot when a screen changed, and an entry in the app's help map for a
+  new page or tab. The CI job *Help* (`scripts/help-check.py`) checks this;
+  a change with nothing to explain says why in its commit message with a
+  line `Help: none (<why>)`. See [writing help](docs/help/writing-help.md).
 - Write commit messages in plain English: a short first line saying what
   changes, then why, if it is not obvious.
 - Add a line to the *Unreleased* section of [CHANGELOG.md](CHANGELOG.md)

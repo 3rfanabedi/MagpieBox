@@ -160,6 +160,8 @@
       notifications: notes, counts: counts,
       user: { name: name, initials: (name || '?').slice(0, 2).toUpperCase(), role: (me.effective_role || '') + ' · ' + site },
       theme: effective, onToggleTheme: toggle,
+      topExtra: window.MBHelp ? h('a', { className: 'app-top-help', href: window.MBHelp.url(rt, status && status.version), target: '_blank', rel: 'noopener', 'aria-label': 'Help for this page', title: 'How this page works, step by step (opens the MagpieBox help)' },
+        h(MB.Icon, { name: 'help-circle', size: 15 }), h('span', { className: 'hide-sm' }, 'Help')) : null,
       version: status ? 'magpiebox ' + status.version + ' · restic ' + ((d['/backup/status'] || {}).restic_version || '—') : ''
     }, h(Boundary, { where: rt.page + '/' + (rt.id || '') }, h(Page, { core: core, health: ev, route: rt, shell: { counts: counts, theme: effective, onToggleTheme: toggle, version: status ? status.version : '' } })));
   }

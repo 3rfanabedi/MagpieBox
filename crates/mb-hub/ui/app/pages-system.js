@@ -174,7 +174,7 @@
     var whole = db.item === '@server', roles = db.item === '@globals';
     // app.db → app.restored.db (SQLite files keep their extension).
     var fresh = sqlite ? db.item.replace(/(\.[^./]*)?$/, function (ext) { return '.restored' + ext; }) : db.item + '_restored';
-    var f = A.useForm({ to: whole ? 'folder' : roles ? 'globals' : 'database', name: roles || whole ? '' : fresh, replace: false, tables: '', no_owner: false, path: '/var/tmp/restore-' + s.short_id });
+    var f = A.useForm({ to: whole ? 'folder' : roles ? 'globals' : 'database', name: roles || whole ? '' : fresh, replace: false, tables: '', no_owner: false, path: '/srv/restore-' + s.short_id });
     var v = f.v, ask = R.useState(false), asking = ask[0], setAsking = ask[1];
     if (db.item === '@logs') return h(MB.Alert, { tone: 'info', title: 'A change log' }, 'It is replayed by a point-in-time restore: open the source and choose the moment.');
     function target() {
@@ -209,7 +209,7 @@
   function RestorePanel(p) {
     var agent = p.src && p.src.agent_id ? p.agents[p.src.agent_id] : null;
     var winAgent = !!agent && agent.host && agent.host.os === 'windows';
-    var s = p.s, act = A.useAction(), ts = R.useState(winAgent ? 'C:\\MagpieBox-restore-' + s.short_id : '/var/tmp/restore-' + s.short_id), target = ts[0], setTarget = ts[1];
+    var s = p.s, act = A.useAction(), ts = R.useState(winAgent ? 'C:\\MagpieBox-restore-' + s.short_id : '/srv/restore-' + s.short_id), target = ts[0], setTarget = ts[1];
     var guest = guestOf(s);
     var ws = R.useState(agent ? (guest ? 'guest' : 'agent') : 'hub'), where = ws[0], setWhere = ws[1];
     var gf = A.useForm({ new_id: '', storage: '', start: false }), confirm = R.useState(false), asking = confirm[0], setAsking = confirm[1];
@@ -254,7 +254,7 @@
         what === 'some' ? (offline ? h('p', { className: 'mb-hint' }, 'Plug in ' + A.destName(p.dest) + ' to look inside the snapshot.')
           : h(F, null, h(window.MBSources.FileTree, { list: listSnap, start: '/', verb: 'Restore', selected: paths, onToggle: toggle }),
             paths.length ? h('div', { className: 'app-chips' }, paths.map(function (x) { return h('span', { key: x, className: 'app-chip' }, x, h('button', { type: 'button', 'aria-label': 'Remove ' + x, onClick: function () { toggle(x); } }, '×')); })) : h('p', { className: 'mb-hint' }, 'Tick what to restore; a ticked folder brings everything below it.'))) : null,
-        h('div', { className: 'mb-field' }, h('label', { htmlFor: 'rs-t' }, 'Restore into a new folder on ' + (where === 'agent' && agent ? agent.name : 'the hub')), h('input', { id: 'rs-t', className: 'mb-input', value: target, onChange: function (e) { setTarget(e.target.value); } }), h('span', { className: 'mb-hint' }, 'The folder must not exist yet; nothing is overwritten. Files keep their full path below it.')),
+        h('div', { className: 'mb-field' }, h('label', { htmlFor: 'rs-t' }, 'Restore into a new folder on ' + (where === 'agent' && agent ? agent.name : 'the hub')), h('input', { id: 'rs-t', className: 'mb-input', value: target, onChange: function (e) { setTarget(e.target.value); } }), h('span', { className: 'mb-hint' }, 'The folder must not exist yet; nothing is overwritten. Files keep their full path below it.' + (where === 'agent' && agent ? '' : ' On this hub: below /srv, /mnt or /media (the hub’s service may write only there).'))),
         where === 'agent' && agent ? null : h(A.Check, { label: 'Restore even if it looks larger than the free space', hint: 'Only for sparse files such as disk images, which take less room than their size. The restore stops before the folder’s file system fills up.', bind: { checked: anyway, onChange: function (e) { setAnyway(e.target.checked); } } }),
         h(A.ActionResult, { action: act }),
         h(MB.Button, { variant: 'primary', icon: 'refresh', disabled: !target || act.state.busy || (what === 'some' && !paths.length), onClick: function () {

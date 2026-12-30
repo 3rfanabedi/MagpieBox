@@ -7,6 +7,12 @@ Copies the component bundle, its stylesheet and tokens into
 crates/mb-hub/ui/ds/, removes the Google Fonts import (the hub serves Geist
 itself) and generates tokens.css from tokens.json. Re-run after the design
 system changes; review the diff before committing.
+
+Local additions to bundle.js that the export does not have yet; put them
+back after a sync until the design system has them:
+- the icons 'chevron-left' (calendar) and 'help-circle' (Help link);
+- AppShell's `p.topExtra` (rendered after the page title in the top bar:
+  the Help link).
 """
 import json
 import pathlib

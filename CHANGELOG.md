@@ -8,6 +8,46 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases before
 
 ## Unreleased
 
+## [1.2.9] - 2026-12-30
+
+A full help, with screenshots, for every page of the app, and a check that
+keeps it that way.
+
+- **The help** ([docs/help](docs/help/README.md)): one page per area of
+  the app (Overview, disks, online storage, sources, backup jobs,
+  schedules, verification, restore, linked sites, logs, notifications,
+  settings, network and security), each saying step by step what the
+  screen is for, what every field and button does and what happens next,
+  with 77 screenshots of a demo hub.
+- **A Help link on every page** (top right) opens the help section of the
+  page and tab you are on, for the version your hub runs.
+- **Restores into the hub now default to a folder below `/srv`**
+  (`/srv/restore-<snapshot>`; point-in-time restores `/srv/<job>-pitr`).
+  The old default under `/var/tmp` is read-only for the installed hub's
+  service, so a restore there failed; the field now says where the hub
+  may write.
+- **For contributors:** every change users can see brings its help. The
+  CI job *Help* (`scripts/help-check.py`) fails when a page of the app has
+  no help, a help link, section or picture is missing, a release has no
+  *Help* part, or a change to the app, API, configuration or database comes
+  without a change under `docs/help` (unless its commit says
+  `Help: none (<why>)`). `scripts/help-shots.sh` remakes the screenshots
+  and refuses any that show the machine's own names or addresses.
+
+#### Help
+
+- Start here: [the help home](docs/help/README.md) and
+  [getting started](docs/help/getting-started.md).
+- The Help link and the list of help pages: [the help home](docs/help/README.md#the-pages-of-magpiebox).
+- Restoring into the hub: [restore files and folders](docs/help/restore.md#restore-files-and-folders).
+- Writing help for a change: [writing help](docs/help/writing-help.md).
+
+#### Upgrading
+
+Nothing to do: no database change. Agents and linked hubs on 1.2.8 keep
+working; agents need no upgrade. A rollback to 1.2.8 just loses the Help
+link.
+
 ## [1.2.8] - 2026-12-30
 
 Speed limits for backup jobs, and a README that explains how data

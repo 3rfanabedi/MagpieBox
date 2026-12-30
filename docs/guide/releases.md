@@ -33,7 +33,11 @@ point the README's *Download the installer ISO* link at it (CI checks).
    in [CONTRIBUTING.md](../../CONTRIBUTING.md), and move the *Unreleased*
    section of [CHANGELOG.md](../../CHANGELOG.md) to `## [X.Y.Z] - date`.
    End it with an **Upgrading** part: whether agents and linked hubs on the
-   previous release keep working, and what a rollback does to the database.
+   previous release keep working, and what a rollback does to the database,
+   and a **Help** part (`#### Help`) linking to the help section of each
+   change (see [writing help](../help/writing-help.md)). Run
+   `scripts/help-check.py`; remake changed screenshots with
+   `scripts/help-shots.sh`.
 2. Commit, push, then tag and push the tag:
 
    ```sh

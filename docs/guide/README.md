@@ -1,5 +1,8 @@
 # MagpieBox user guide
 
+New to MagpieBox? Start with **[the help](../help/README.md)**: every page of
+the app, step by step, with screenshots. The guides below go deeper.
+
 | | |
 |---|---|
 | [Install](install.md) | requirements, the install script, the installer ISO, first setup, upgrades, uninstalling |

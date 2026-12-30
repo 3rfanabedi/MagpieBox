@@ -22,6 +22,7 @@
     'panel-left': ['M4 5h16v14H4z', 'M9.5 5v14'],
     search: ['M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 'M20 20l-4-4'],
     'chevron-down': ['M6.5 9.5l5.5 5.5 5.5-5.5'],
+    'help-circle': ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.3-2.4 3.6', 'M12 17.2h.01'],
     'chevron-left': ['M14.5 6.5L9 12l5.5 5.5'],
     'chevron-right': ['M9.5 6.5l5.5 5.5-5.5 5.5'],
     'arrow-right': ['M5 12h14', 'M13.5 6.5L19 12l-5.5 5.5'],
@@ -485,6 +486,7 @@
       h('div', { className: 'mb-main' },
         h('header', { className: 'mb-top' },
           h('div', { className: 'mb-crumb' }, (p.crumbs || []).map(function (c) { return h(F, { key: c }, h('span', { className: 'hide-sm' }, c), h(Icon, { name: 'chevron-right', size: 13, className: 'hide-sm' })); }), h('h1', null, p.title || 'Overview')),
+          p.topExtra || null,
           p.sample ? h('span', { className: 'mb-sample hide-sm', title: 'All figures on this page are sample data, not live telemetry' }, h(Icon, { name: 'info', size: 12 }), 'Sample data') : null,
           h('div', { className: 'mb-top-spacer' }),
           p.sites ? h(Menu, { width: 280, items: [{ heading: 'Hubs' }].concat(p.sites.map(function (s) {

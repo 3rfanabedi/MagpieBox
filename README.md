@@ -6,7 +6,7 @@
 
 <p align="center">
 <a href="SECURITY-ASSURANCE.md"><img src="docs/security/assets/badge.svg" alt="security assessment"></a>
-&nbsp;Version 1.2.8 · Free and open source (AGPL-3.0) · Debian 13 / Ubuntu 24.04 · amd64 (arm64 from source)
+&nbsp;Version 1.2.9 · Free and open source (AGPL-3.0) · Debian 13 / Ubuntu 24.04 · amd64 (arm64 from source)
 </p>
 
 <p align="center">
@@ -15,6 +15,7 @@
 <a href="#how-your-data-travels">How data travels</a> ·
 <a href="#works-with-the-monitoring-you-already-run">Monitoring</a> ·
 <a href="#security-you-can-check">Security</a> ·
+<a href="docs/help/README.md">Help</a> ·
 <a href="docs/guide/README.md">Docs</a>
 </p>
 
@@ -233,7 +234,7 @@ Security Top 10, NIST SP 800-115 and the CIS Debian benchmark. Version
 finding (one informational item stayed open; it is fixed in 1.2.3). It took work to get there:
 1.2.0 passed 94; its 10 findings (2 high) were fixed in 1.2.1, the 1.2.1
 re-test found 4 more and reopened one; all were fixed in 1.2.2 and every fix
-was tested again live. 1.2.3 to 1.2.8 add the features listed in the
+was tested again live. 1.2.3 to 1.2.9 add the features listed in the
 [changelog](CHANGELOG.md); they are covered by the automated tests, and
 the next re-test will include them.
 Every finding is published, with its fix.
@@ -250,6 +251,10 @@ See [Check the download first](docs/guide/install.md#check-the-download-first-re
 The Windows installer is not Authenticode-signed yet.
 
 ## Documentation
+
+**[The help](docs/help/README.md)**: every page of the app, step by step, with
+screenshots, from the first sign-in to linking two sites. Each page of the
+app has a **Help** link (top right) to its own section.
 
 | Guide | For |
 |---|---|
@@ -307,7 +312,7 @@ elsewhere, add a `ReadWritePaths=` (see the comment in the unit file).
 | `crates/mb-hub` | Hub server; web app in `crates/mb-hub/ui` (MagpieBox design system, see its README); setup and sign-in pages in `crates/mb-hub/templates` |
 | `crates/mb-agent` | Agent for source servers |
 | `crates/mbctl` | Admin CLI |
-| `docs/` | User guides, architecture decisions (ADRs), monitoring, security assessment |
+| `docs/` | The help (`docs/help`), user guides, architecture decisions (ADRs), monitoring, security assessment |
 | `packaging/` | Install script, systemd units, example configuration, Windows installer |
 | `scripts/` | Demo and helper scripts |
 | `spikes/` | Throwaway spike code (not part of the product workspace) |
