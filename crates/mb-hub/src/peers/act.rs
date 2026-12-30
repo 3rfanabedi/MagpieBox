@@ -216,6 +216,7 @@ async fn run(
                 hooks: s.hooks,
                 backup_type: Some(s.backup_type),
                 dest_folders: Some(s.dest_folders),
+                bandwidth: Some(s.bandwidth),
             };
             backup::update_source(state, caller, job_id, input).await?;
             None

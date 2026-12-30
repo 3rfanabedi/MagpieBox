@@ -65,10 +65,22 @@ impl Located {
         }
     }
 
-    /// Repository `rel` here, with `base`'s password.
+    /// Repository `rel` here, with `base`'s password. `base`'s speed
+    /// limits apply only when the data crosses the network.
     pub fn repo(&self, base: &mb_restic::Repo, rel: &str) -> mb_restic::Repo {
         let (location, env, args) = self.access.join(rel);
-        base.with_backend(location, env, args)
+        let r = base.with_backend(location, env, args);
+        if self.over_network() {
+            r
+        } else {
+            r.with_bandwidth(mb_restic::Bandwidth::default())
+        }
+    }
+
+    /// Network or cloud storage, or a linked hub's; not a USB disk or a
+    /// folder on the hub itself.
+    pub fn over_network(&self) -> bool {
+        self.online && self.spec.as_ref().is_some_and(Spec::over_network)
     }
 
     /// Where a new repository for `source_id` goes.

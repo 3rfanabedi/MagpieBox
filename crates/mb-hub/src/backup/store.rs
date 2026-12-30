@@ -11,6 +11,7 @@ use mb_core::{
 };
 use mb_planner::retention::{self, Guards, Policy};
 use mb_proto::agent::{Hooks, Producer};
+pub use mb_restic::Bandwidth;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
@@ -278,6 +279,8 @@ pub struct SourceRow {
     /// The folder its backups go to on each online storage (relative to
     /// that storage's folder); a storage not named: its top.
     pub dest_folders: BTreeMap<String, String>,
+    /// Speed limits when its data crosses the network.
+    pub bandwidth: Bandwidth,
 }
 
 impl SourceRow {
@@ -402,6 +405,14 @@ pub struct SourceInput {
     /// Unset: none for a new job, unchanged for an edit.
     #[serde(default)]
     pub dest_folders: Option<BTreeMap<String, String>>,
+    /// Unset: none for a new job, unchanged for an edit.
+    #[serde(default)]
+    pub bandwidth: Option<Bandwidth>,
+}
+
+fn check_bandwidth(b: Bandwidth) -> HubResult<Bandwidth> {
+    b.check().map_err(HubError::BadRequest)?;
+    Ok(b)
 }
 
 /// Checked folders, without the empty ones (the top).
@@ -693,7 +704,7 @@ impl SourceInput {
 
 const SOURCE_COLS: &str = "id, name, kind, paths, excludes, one_file_system, policy_id, enabled, \
                            created_at, updated_at, storage_id, agent_id, producer, hooks, backup_type, \
-                           dest_folders";
+                           dest_folders, bandwidth";
 
 fn source_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SourceRow> {
     Ok(SourceRow {
@@ -720,6 +731,7 @@ fn source_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SourceRow> {
             .and_then(|j| serde_json::from_str(&j).ok())
             .unwrap_or_default(),
         dest_folders: serde_json::from_str(&r.get::<_, String>(15)?).unwrap_or_default(),
+        bandwidth: serde_json::from_str(&r.get::<_, String>(16)?).unwrap_or_default(),
     })
 }
 
@@ -878,9 +890,10 @@ pub fn insert_source(c: &Connection, id: &str, input: &SourceInput) -> HubResult
     let (agent, producer, hooks) = agent_columns(c, input)?;
     let kind = input.backup_type.unwrap_or_default().validated()?;
     let folders = check_folders(&input.dest_folders.clone().unwrap_or_default())?;
+    let bandwidth = check_bandwidth(input.bandwidth.unwrap_or_default())?;
     let now = util::now_str();
     c.execute(
-        &format!("INSERT INTO sources ({SOURCE_COLS}) VALUES (?1, ?2, 'fs_paths', ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"),
+        &format!("INSERT INTO sources ({SOURCE_COLS}) VALUES (?1, ?2, 'fs_paths', ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"),
         params![
             id,
             name,
@@ -895,7 +908,8 @@ pub fn insert_source(c: &Connection, id: &str, input: &SourceInput) -> HubResult
             producer,
             hooks,
             serde_json::to_string(&kind).unwrap_or_default(),
-            serde_json::to_string(&folders).unwrap_or_default()
+            serde_json::to_string(&folders).unwrap_or_default(),
+            serde_json::to_string(&bandwidth).unwrap_or_default()
         ],
     )
     .map_err(|e| conflict_on_unique(e, "a source with this name"))?;
@@ -910,11 +924,12 @@ pub fn update_source(c: &Connection, id: &str, input: &SourceInput) -> HubResult
     let old = source(c, id)?.ok_or(HubError::NotFound)?;
     let kind = input.backup_type.unwrap_or(old.backup_type).validated()?;
     let folders = check_folders(input.dest_folders.as_ref().unwrap_or(&old.dest_folders))?;
+    let bandwidth = check_bandwidth(input.bandwidth.unwrap_or(old.bandwidth))?;
     c.execute(
         "UPDATE sources SET name = ?2, paths = ?3, excludes = ?4, one_file_system = ?5,
              policy_id = ?6, enabled = ?7, updated_at = ?8, storage_id = ?9,
              agent_id = ?10, producer = ?11, hooks = ?12, backup_type = ?13,
-             dest_folders = ?14 WHERE id = ?1",
+             dest_folders = ?14, bandwidth = ?15 WHERE id = ?1",
         params![
             id,
             name,
@@ -929,7 +944,8 @@ pub fn update_source(c: &Connection, id: &str, input: &SourceInput) -> HubResult
             producer,
             hooks,
             serde_json::to_string(&kind).unwrap_or_default(),
-            serde_json::to_string(&folders).unwrap_or_default()
+            serde_json::to_string(&folders).unwrap_or_default(),
+            serde_json::to_string(&bandwidth).unwrap_or_default()
         ],
     )
     .map_err(|e| conflict_on_unique(e, "a source with this name"))?;

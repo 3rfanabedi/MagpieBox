@@ -233,6 +233,8 @@ pub(super) fn task(
         one_file_system: source.one_file_system,
         hooks: source.hooks.clone().unwrap_or_default(),
         full,
+        limit_upload_kib: source.bandwidth.upload_kib,
+        limit_download_kib: source.bandwidth.download_kib,
     }
 }
 
@@ -459,6 +461,7 @@ pub(super) async fn restore_guest(
         ),
     )
     .await;
+    let limits = ctx.agent_bandwidth().await;
     let task = RestoreTask {
         repo_path: relay.path(),
         password: repo.password().to_string(),
@@ -467,6 +470,8 @@ pub(super) async fn restore_guest(
         include: Vec::new(),
         guest: Some(guest),
         database: None,
+        limit_upload_kib: limits.upload_kib,
+        limit_download_kib: limits.download_kib,
     };
     let result = run_on(ctx, &agent, Task::Restore(task)).await;
     relay.stop().await;
@@ -497,6 +502,7 @@ pub(super) async fn restore(
         format!("agent {} restores into {target} on its machine", agent.name),
     )
     .await;
+    let limits = ctx.agent_bandwidth().await;
     let task = RestoreTask {
         repo_path: relay.path(),
         password: repo.password().to_string(),
@@ -505,6 +511,8 @@ pub(super) async fn restore(
         include: include.to_vec(),
         guest: None,
         database: None,
+        limit_upload_kib: limits.upload_kib,
+        limit_download_kib: limits.download_kib,
     };
     let result = run_on(ctx, &agent, Task::Restore(task)).await;
     relay.stop().await;

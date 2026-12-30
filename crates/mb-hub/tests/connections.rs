@@ -2348,3 +2348,126 @@ async fn a_job_keeps_its_backups_in_the_folder_it_chose() {
     assert!(!place.join("Elsewhere").exists());
     hub.stop().await;
 }
+
+#[tokio::test]
+async fn a_speed_limit_slows_network_storage_only() {
+    let Some(restic) = restic_binary() else {
+        return;
+    };
+    let Some(rs) = tool("MB_TEST_REST_SERVER", "/usr/bin/restic-rest-server") else {
+        eprintln!("rest-server missing; skipping");
+        return;
+    };
+    let hub = start(restic, None).await;
+    let src = hub.root.join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    // Random data: restic cannot compress it, so 2 MiB really travel.
+    std::fs::write(src.join("data.bin"), noise(2 << 20, 21)).unwrap();
+
+    // Limits are checked: 0 (none) or 16 KiB/s and up, known fields only.
+    let (_, pol) = hub
+        .post(
+            "/api/v1/policies",
+            json!({ "name": "p", "keep_last": 1, "guard_keep_newest": 1, "guard_min_age_days": 0 }),
+        )
+        .await;
+    for bad in [
+        json!({ "upload_kib": 5 }),
+        json!({ "download_kib": 20_000_000u64 }),
+        json!({ "up": 100 }),
+    ] {
+        let (s, r) = hub
+            .post(
+                "/api/v1/backup-jobs",
+                json!({ "name": "x", "paths": [src], "policy_id": pol["id"], "bandwidth": bad }),
+            )
+            .await;
+        assert!(s.is_client_error(), "{bad} accepted: {r}");
+    }
+    let limit = json!({ "upload_kib": 256, "download_kib": 256 });
+    let (s, job) = hub
+        .post(
+            "/api/v1/backup-jobs",
+            json!({ "name": "slow", "paths": [src], "policy_id": pol["id"], "bandwidth": limit }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{job}");
+    assert_eq!(job["bandwidth"], limit, "{job}");
+    let id = job["id"].as_str().unwrap().to_string();
+
+    // An edit that leaves the limits out keeps them.
+    let mut body = job.clone();
+    for k in ["id", "kind", "created_at", "updated_at", "bandwidth"] {
+        body.as_object_mut().unwrap().remove(k);
+    }
+    let (s, r) = hub
+        .call(
+            reqwest::Method::PUT,
+            &format!("/api/v1/backup-jobs/{id}"),
+            body,
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["bandwidth"], limit, "{r}");
+
+    // A folder on the hub itself: full speed despite the limit.
+    let place = hub.root.join("local");
+    std::fs::create_dir_all(&place).unwrap();
+    let local = hub
+        .connection("here", json!({ "kind": "local_path", "path": place }), None)
+        .await;
+    let t = std::time::Instant::now();
+    let j = hub.backup(&id, &local).await;
+    let fast = t.elapsed();
+    assert_eq!(j["job"]["state"], "succeeded", "{j}");
+
+    // A rest-server over the network: 2 MiB at 256 KiB/s takes 8 s or more.
+    let port = free_port();
+    let _rest = serve(
+        Command::new(&rs)
+            .arg("--path")
+            .arg(hub.root.join("rest"))
+            .args(["--listen", &format!("127.0.0.1:{port}"), "--no-auth"]),
+        port,
+    )
+    .await;
+    let rest = hub
+        .connection(
+            "rest",
+            json!({ "kind": "rest", "url": format!("http://127.0.0.1:{port}/") }),
+            None,
+        )
+        .await;
+    let t = std::time::Instant::now();
+    let j = hub.backup(&id, &rest).await;
+    let slow = t.elapsed();
+    assert_eq!(j["job"]["state"], "succeeded", "{j}");
+    // The same job, the same work: only the upload is slower (2 MiB at
+    // 256 KiB/s is 8 s); were the folder limited too, both would match.
+    assert!(
+        slow >= fast + Duration::from_secs(5),
+        "upload limit not applied to the network only: folder {fast:?}, rest-server {slow:?}"
+    );
+
+    // Restores read back at the download limit, and the data is intact.
+    let t = std::time::Instant::now();
+    let r = hub
+        .restore_latest(&id, &local, &hub.root.join("from-folder"))
+        .await;
+    assert_eq!(r["job"]["state"], "succeeded", "{r}");
+    let fast = t.elapsed();
+    let out = hub.root.join("restored");
+    let t = std::time::Instant::now();
+    let r = hub.restore_latest(&id, &rest, &out).await;
+    assert_eq!(r["job"]["state"], "succeeded", "{r}");
+    let slow = t.elapsed();
+    assert!(
+        slow >= fast + Duration::from_secs(5),
+        "download limit not applied: folder {fast:?}, rest-server {slow:?}"
+    );
+    assert_eq!(
+        std::fs::read(out.join(src.strip_prefix("/").unwrap()).join("data.bin")).unwrap(),
+        std::fs::read(src.join("data.bin")).unwrap()
+    );
+    hub.stop().await;
+}

@@ -6,12 +6,13 @@
 
 <p align="center">
 <a href="SECURITY-ASSURANCE.md"><img src="docs/security/assets/badge.svg" alt="security assessment"></a>
-&nbsp;Version 1.2.7 · Free and open source (AGPL-3.0) · Debian 13 / Ubuntu 24.04 · amd64 (arm64 from source)
+&nbsp;Version 1.2.8 · Free and open source (AGPL-3.0) · Debian 13 / Ubuntu 24.04 · amd64 (arm64 from source)
 </p>
 
 <p align="center">
 <a href="#get-started-in-five-minutes"><b>Install in five minutes</b></a> ·
 <a href="#why-people-choose-magpiebox">Features</a> ·
+<a href="#how-your-data-travels">How data travels</a> ·
 <a href="#works-with-the-monitoring-you-already-run">Monitoring</a> ·
 <a href="#security-you-can-check">Security</a> ·
 <a href="docs/guide/README.md">Docs</a>
@@ -52,6 +53,12 @@ and what needs you today.
 - **☁️ Any storage you already have.** Local folders, NFS and SMB shares, SFTP,
   rest-server, S3, Backblaze B2, Azure, Google Cloud Storage, Nextcloud,
   ownCloud, WebDAV, Google Drive, OneDrive and any other rclone remote.
+- **🐢 Kind to slow and shared connections.** Give any backup job an
+  **upload and download speed limit** (in Mbit/s), so a nightly backup never
+  fills the office line or a home upload. Only **changed data** is sent,
+  **compressed** and **deduplicated**. An interrupted backup **picks up where
+  it stopped** instead of starting over, and a dead connection is noticed
+  and reported instead of hanging all night.
 - **🖥️ Back up everything, not just files.** Lightweight agents for Linux and
   Windows. Virtual machines and containers on Proxmox VE, KVM/libvirt,
   Incus, LXD, XCP-ng, VirtualBox, Hyper-V and VMware. Consistent dumps of
@@ -102,6 +109,63 @@ and what needs you today.
 - **⬆️ Painless upgrades.** Signed releases, a one-command upgrade that checks
   everything first, waits for running backups, and rolls itself back if
   anything goes wrong.
+
+## How your data travels
+
+MagpieBox does not invent its own cryptography. It runs
+[restic](https://restic.net) for the backup data and standard, well-reviewed
+protocols for everything else.
+
+**1. Packed and encrypted before it leaves the machine.** restic cuts every
+file into **content-defined chunks** (about 1 MiB on average, 512 KiB to
+8 MiB), names each chunk by its **SHA-256** hash and stores it only once,
+across all runs and all files of a job. New chunks are **compressed
+(zstd)**, **encrypted with AES-256** and **authenticated with Poly1305**,
+then grouped into **pack files of about 16 MiB**: a few large files instead
+of millions of small ones, which is what cloud and network storage handle
+best. Storage only ever sees encrypted packs, never your file names or
+contents. Each job's repository has its own random password, kept in the
+hub's vault.
+
+**2. Sent over an authenticated, encrypted channel.**
+
+| From → to | Protocol | Protection |
+|---|---|---|
+| Agent → hub | HTTPS, **mutual TLS** (TLS 1.2 / 1.3) | The hub's own certificate authority. Every agent has its own client certificate (revocable), and the hub's key is pinned when the agent is installed. |
+| Hub → S3, B2, Azure, GCS, Google Drive, OneDrive | The provider's HTTPS API | Provider credentials stay on the hub, in the vault, and reach the tools only through their environment. |
+| Hub → SFTP | SSH | Key authentication and **strict host-key checking**: the host key is confirmed by you, and a changed key is refused. |
+| Hub → rest-server, WebDAV, Nextcloud | HTTPS (HTTP only if you enter an `http://` address) | Account password in the vault; a rest-server can be **append-only**. |
+| Hub → NFS, SMB | The share's own protocol | The data inside is already encrypted by restic. |
+| Hub → linked hub | HTTPS with the other hub's **key pinned** at pairing | Pairing with a code both admins compare. No certificate authority is trusted, so nothing else is accepted. |
+| You → hub (web UI, API) | HTTPS (TLS 1.2 / 1.3) | Roles, two-factor sign-in, rate limits, audit log. |
+
+**3. Locked against tampering at the far end.** Agents never hold storage
+credentials. They write through the hub's **append-only relay**, which can
+add backups but never delete or overwrite them, so a compromised server
+cannot erase its own history. Only the hub prunes, after its own safety
+checks. Scheduled checks read a rotating twelfth of the data back each time,
+so in time every pack is read and verified.
+
+### Speed limits and weak connections
+
+- **Bandwidth limit per backup job.** In the job wizard, under *Options*, tick
+  *Limit the network speed* and set **Upload** (backups) and **Download**
+  (restores and checks) in Mbit/s, from 0.13 Mbit/s up; leave either empty for no limit.
+  The limit applies whenever the job's data crosses the network: network and
+  cloud storage, linked hubs, and every job that runs on an agent. USB disks
+  and folders on the hub always run at full speed.
+- **Retries, then a clear answer.** Short drops are retried automatically.
+  If the storage stays unreachable for 10 minutes (configurable), the job
+  stops, is marked failed with the reason, and you are notified. A
+  connection that goes silent for 30 minutes counts as hung and is stopped
+  the same way. SFTP links are checked every 15 seconds.
+- **Nothing half-written, nothing sent twice.** A backup that is cut off
+  records no broken snapshot. The chunks it already uploaded stay, and the
+  next run skips them, so it continues instead of starting over.
+- **A plan B.** When a job's storage is offline at backup time, the backup
+  can go to a **fallback storage** and move over by itself, checked, once
+  the storage is back. A run that cannot happen in its time window is shown
+  as **missed** on the calendar, not silently dropped.
 
 ## Works with the monitoring you already run
 
@@ -169,7 +233,7 @@ Security Top 10, NIST SP 800-115 and the CIS Debian benchmark. Version
 finding (one informational item stayed open; it is fixed in 1.2.3). It took work to get there:
 1.2.0 passed 94; its 10 findings (2 high) were fixed in 1.2.1, the 1.2.1
 re-test found 4 more and reopened one; all were fixed in 1.2.2 and every fix
-was tested again live. 1.2.3 to 1.2.7 add the features listed in the
+was tested again live. 1.2.3 to 1.2.8 add the features listed in the
 [changelog](CHANGELOG.md); they are covered by the automated tests, and
 the next re-test will include them.
 Every finding is published, with its fix.

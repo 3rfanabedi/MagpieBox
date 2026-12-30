@@ -216,6 +216,17 @@ backup reads:
 - *Full every N days*: full when the last full backup to that place is N
   days old, incremental in between. The first backup to each place is full.
 
+**Network speed** (*Options*): tick *Limit the network speed* and set
+*Upload* (what backups send) and *Download* (what restores and checks read
+back) in Mbit/s, from 0.13 up; an empty field means no limit. The limits
+apply whenever the job's data crosses the network: network and cloud
+storage, linked hubs, and every job that runs on an agent (agents 1.2.8 or
+newer; older agents run at full speed). USB disks and folders on the hub
+always run at full speed. The job's page shows its limits under
+*Network speed*. In the API a job has `bandwidth`:
+`{"upload_kib": n, "download_kib": n}` in KiB/s (restic's unit), 0 for
+none, otherwise 16 to 10000000.
+
 **The folder on the storage** (*Store on*): under each online storage you
 tick, *Folder* says where on it this job keeps its backups, the top of the
 storage by default. *Choose a folder…* lists the folders inside it (below

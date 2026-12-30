@@ -203,6 +203,12 @@ pub struct RestoreTask {
     /// Restore a database backup into a server or a folder instead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub database: Option<crate::db::DbRestore>,
+    /// restic `--limit-upload` / `--limit-download` in KiB/s, 0: none.
+    /// Older agents ignore them.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub limit_upload_kib: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub limit_download_kib: u32,
 }
 
 impl std::fmt::Debug for RestoreTask {
@@ -235,6 +241,16 @@ pub struct BackupTask {
     /// A full backup: read every file again (restic `--force`).
     #[serde(default)]
     pub full: bool,
+    /// restic `--limit-upload` / `--limit-download` in KiB/s, 0: none.
+    /// Older agents ignore them.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub limit_upload_kib: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub limit_download_kib: u32,
+}
+
+fn is_zero(v: &u32) -> bool {
+    *v == 0
 }
 
 impl std::fmt::Debug for BackupTask {
@@ -405,4 +421,32 @@ pub struct ItemError {
     pub item: String,
     pub during: String,
     pub message: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn speed_limits_are_optional_both_ways() {
+        // From a hub that does not know them: no limits.
+        let old = r#"{"repo_path":"/r/","password":"x","what":{"kind":"paths","paths":["/a"]},"tags":[],"host":"h"}"#;
+        let t: BackupTask = serde_json::from_str(old).unwrap();
+        assert_eq!((t.limit_upload_kib, t.limit_download_kib), (0, 0));
+        // No limits are not sent, so older agents see the same task.
+        let j = serde_json::to_value(&t).unwrap();
+        assert!(j.get("limit_upload_kib").is_none() && j.get("limit_download_kib").is_none());
+        let t = BackupTask {
+            limit_upload_kib: 512,
+            ..t
+        };
+        let j = serde_json::to_value(&t).unwrap();
+        assert_eq!(j["limit_upload_kib"], 512);
+        assert!(j.get("limit_download_kib").is_none());
+        let r: RestoreTask = serde_json::from_str(
+            r#"{"repo_path":"/r/","password":"x","snapshot_id":"s","target":"/t","limit_download_kib":64}"#,
+        )
+        .unwrap();
+        assert_eq!((r.limit_upload_kib, r.limit_download_kib), (0, 64));
+    }
 }

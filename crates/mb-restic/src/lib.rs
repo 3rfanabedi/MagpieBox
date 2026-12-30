@@ -195,6 +195,57 @@ pub struct Repo {
     /// Global arguments for the backend, e.g. `-o sftp.command=…` or
     /// `--cacert <file>`.
     args: Vec<OsString>,
+    /// Speed limits for this repository's traffic (none by default).
+    bandwidth: Bandwidth,
+}
+
+/// restic's `--limit-upload` / `--limit-download`, in KiB/s; 0 = no limit.
+/// restic applies them to everything it sends to or reads from the
+/// repository's backend.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bandwidth {
+    #[serde(default)]
+    pub upload_kib: u32,
+    #[serde(default)]
+    pub download_kib: u32,
+}
+
+impl Bandwidth {
+    /// The slowest limit accepted (KiB/s), below which a job would crawl.
+    pub const MIN_KIB: u32 = 16;
+    /// The fastest limit accepted (KiB/s), about 80 Gbit/s.
+    pub const MAX_KIB: u32 = 10_000_000;
+
+    pub fn is_unlimited(&self) -> bool {
+        self.upload_kib == 0 && self.download_kib == 0
+    }
+
+    /// Each limit is 0 (none) or within [`Self::MIN_KIB`]..=[`Self::MAX_KIB`].
+    pub fn check(&self) -> Result<(), String> {
+        for (what, v) in [("upload", self.upload_kib), ("download", self.download_kib)] {
+            if v != 0 && !(Self::MIN_KIB..=Self::MAX_KIB).contains(&v) {
+                return Err(format!(
+                    "the {what} limit must be 0 (none) or {}-{} KiB/s",
+                    Self::MIN_KIB,
+                    Self::MAX_KIB
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// restic's global options for these limits.
+    pub fn args(&self) -> Vec<OsString> {
+        let mut a = Vec::new();
+        if self.upload_kib > 0 {
+            a.push(format!("--limit-upload={}", self.upload_kib).into());
+        }
+        if self.download_kib > 0 {
+            a.push(format!("--limit-download={}", self.download_kib).into());
+        }
+        a
+    }
 }
 
 impl Repo {
@@ -204,7 +255,18 @@ impl Repo {
             password,
             env: Vec::new(),
             args: Vec::new(),
+            bandwidth: Bandwidth::default(),
         }
+    }
+
+    /// The same repository with these speed limits.
+    pub fn with_bandwidth(mut self, bandwidth: Bandwidth) -> Repo {
+        self.bandwidth = bandwidth;
+        self
+    }
+
+    pub fn bandwidth(&self) -> Bandwidth {
+        self.bandwidth
     }
 
     /// The same password and backend settings at another location (one
@@ -215,6 +277,7 @@ impl Repo {
             password: self.password.clone(),
             env: self.env.clone(),
             args: self.args.clone(),
+            bandwidth: self.bandwidth,
         }
     }
 
@@ -230,6 +293,7 @@ impl Repo {
             password: self.password.clone(),
             env,
             args,
+            bandwidth: self.bandwidth,
         }
     }
 }
@@ -428,6 +492,7 @@ impl Restic {
             cmd.env(k, v.as_str());
         }
         cmd.args(&repo.args);
+        cmd.args(repo.bandwidth.args());
         cmd.arg("--json").arg("--repo").arg(&repo.location);
         if lock == Lock::None {
             cmd.arg("--no-lock");
@@ -1039,6 +1104,46 @@ mod tests {
             "archival",
             "chmod /t/a: operation not permitted"
         )));
+    }
+
+    #[test]
+    fn speed_limits_become_restic_options_and_follow_the_repository() {
+        let none = Bandwidth::default();
+        assert!(none.is_unlimited() && none.args().is_empty() && none.check().is_ok());
+        let b = Bandwidth {
+            upload_kib: 1250,
+            download_kib: 0,
+        };
+        assert_eq!(b.args(), vec![OsString::from("--limit-upload=1250")]);
+        let both = Bandwidth {
+            upload_kib: 64,
+            download_kib: 4096,
+        };
+        assert_eq!(
+            both.args(),
+            vec![
+                OsString::from("--limit-upload=64"),
+                OsString::from("--limit-download=4096")
+            ]
+        );
+        for bad in [1, 15, Bandwidth::MAX_KIB + 1] {
+            let b = Bandwidth {
+                upload_kib: bad,
+                download_kib: 0,
+            };
+            assert!(b.check().is_err(), "{bad}");
+            let b = Bandwidth {
+                upload_kib: 0,
+                download_kib: bad,
+            };
+            assert!(b.check().is_err(), "{bad}");
+        }
+        let r = Repo::new("/x".into(), Zeroizing::new("pw".into())).with_bandwidth(b);
+        let r = r.with_backend("sftp:u@h:/r".into(), vec![], vec![]);
+        assert_eq!(r.with_location("/y".into()).bandwidth(), b);
+        let j: Bandwidth = serde_json::from_str(r#"{"upload_kib":512}"#).unwrap();
+        assert_eq!(j.upload_kib, 512);
+        assert!(serde_json::from_str::<Bandwidth>(r#"{"up":1}"#).is_err());
     }
 
     #[test]

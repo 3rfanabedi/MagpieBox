@@ -1,6 +1,12 @@
 /* Operate: Overview, Disks & storage, Backup jobs, Schedules & policies. */
 (function () {
   'use strict';
+  /* A job's speed limits (KiB/s) in Mbit/s; "no limit" for none. */
+  function speedText(b) {
+    var m = function (k) { return Math.round(k * 8192 / 10000) / 100 + ' Mbit/s'; };
+    if (!b || (!b.upload_kib && !b.download_kib)) return 'no limit';
+    return [b.upload_kib ? 'upload ' + m(b.upload_kib) : null, b.download_kib ? 'download ' + m(b.download_kib) : null].filter(Boolean).join(', ');
+  }
   var R = window.React, h = R.createElement, F = R.Fragment, MB = window.MB, A = window.MBApp;
   var DATA = ['var(--data-1)', 'var(--data-2)', 'var(--data-3)', 'var(--data-4)', 'var(--data-5)'];
 
@@ -1008,7 +1014,7 @@
         h(A.Kv, { items: { 'Reads from': s.agent_id ? 'agent ' + ((A.index(core.data['/agents'])[s.agent_id] || {}).name || '?') : s.storage_id ? 'storage ' + A.destName(dests[s.storage_id]) + ' (mounted read-only during the job)' : 'this hub', What: s.producer && s.producer.kind === 'command' ? 'output of ' + s.producer.command.join(' ') + ' saved as ' + s.producer.filename
           : s.producer && s.producer.kind === 'guests' ? guestsText(s.producer, core)
           : s.producer && s.producer.kind === 'databases' ? window.MBForms.dbText(s.producer, core)
-          : s.paths.join('\n') || '(whole storage)', Excludes: s.excludes.join(', '), 'Backup type': s.producer && (s.producer.kind === 'databases' || s.producer.kind === 'command') ? null : !s.backup_type || s.backup_type.kind === 'incremental' ? 'incremental (reads changed files)' : s.backup_type.kind === 'full' ? 'full (reads every file)' : 'full every ' + s.backup_type.days + ' days, incremental in between', 'Before / after': s.hooks ? [(s.hooks.before || []).join(' '), (s.hooks.after || []).join(' ')].join(' / ') : null, 'One file system': s.one_file_system ? 'yes' : 'no' } })),
+          : s.paths.join('\n') || '(whole storage)', Excludes: s.excludes.join(', '), 'Backup type': s.producer && (s.producer.kind === 'databases' || s.producer.kind === 'command') ? null : !s.backup_type || s.backup_type.kind === 'incremental' ? 'incremental (reads changed files)' : s.backup_type.kind === 'full' ? 'full (reads every file)' : 'full every ' + s.backup_type.days + ' days, incremental in between', 'Before / after': s.hooks ? [(s.hooks.before || []).join(' '), (s.hooks.after || []).join(' ')].join(' / ') : null, 'One file system': s.one_file_system ? 'yes' : 'no', 'Network speed': speedText(s.bandwidth) } })),
       tab !== 'overview' ? null : h(MB.BentoCard, { span: 4, icon: 'jobs', title: 'Back up now' },
         h(A.ActionResult, { action: act }),
         h(Estimate, { e: est.data && est.data['/backup-jobs/' + id + '/estimate'], source: s, op: op, measure: measure, onMeasured: est.reload }),

@@ -12,6 +12,21 @@
   function post(path, body) { return api(path, { method: 'POST', body: body || {} }); }
   function put(path, body) { return api(path, { method: 'PUT', body: body }); }
   function num(v, dflt) { var n = parseInt(v, 10); return isNaN(n) ? dflt : n; }
+  /* Speed limits: typed in Mbit/s, stored in KiB/s (restic's unit).
+     "" or 0: no limit; -1: not a number. */
+  function kibOf(x) {
+    var t = String(x == null ? '' : x).trim().replace(',', '.');
+    if (!t) return 0;
+    var n = Number(t);
+    return isNaN(n) || n < 0 ? -1 : Math.round(n * 1000000 / 8 / 1024);
+  }
+  function mbitOf(k) { return k ? String(Math.round(k * 1024 * 8 / 10000) / 100) : ''; }
+  function limitOk(x) { var k = kibOf(x); return k === 0 || (k >= 16 && k <= 10000000); }
+  function LIMIT_WORD(v) {
+    if (!v.lim) return '';
+    var up = kibOf(v.up) > 0 ? '↑ ' + v.up.trim() : '', down = kibOf(v.down) > 0 ? '↓ ' + v.down.trim() : '';
+    return up || down ? ' · ' + [up, down].filter(Boolean).join(' ') + ' Mbit/s' : '';
+  }
   function M() { return window.MBForms; }
 
   var GROUPS = [
@@ -262,6 +277,8 @@
       platform: gs ? gs.platform : '', all: gs ? gs.all : false, mode: gs ? gs.mode : 'snapshot',
       dball: ds ? ds.all : true, dbsys: ds ? ds.system : false, dbmethod: ds ? ds.method : 'logical', lock_tables: !!(ds && ds.options.lock_tables === 'true'), stop_server: !!(ds && ds.options.stop_server === 'true'),
       pitr: ds ? !!ds.point_in_time : false, full_every: ds && ds.full_every_hours ? ds.full_every_hours : 24,
+      lim: !!(job && job.bandwidth && (job.bandwidth.upload_kib || job.bandwidth.download_kib)),
+      up: job && job.bandwidth ? mbitOf(job.bandwidth.upload_kib) : '', down: job && job.bandwidth ? mbitOf(job.bandwidth.download_kib) : '',
       bt: job && job.backup_type ? job.backup_type.kind : 'incremental', bt_days: job && job.backup_type && job.backup_type.days ? job.backup_type.days : 7,
       target: sched && sched.targets && sched.targets.destinations ? 'pick' : 'any',
       every: sched ? 'cron' : job ? 'none' : 'day', cron: sched ? sched.cron : '', n: 4, minute: 0, time: '02:00', day: 1, d1: true, d2: true, d3: true, d4: true, d5: true,
@@ -383,7 +400,8 @@
         one_file_system: !!v.one_file_system, policy_id: v.keep === 'preset' ? v.policy_id : '', enabled: !!v.enabled,
         storage_id: src.kind === 'storage' ? src.id : null, agent_id: agentId, producer: producer, hooks: hooks,
         backup_type: typed() ? (v.bt === 'full_every' ? { kind: 'full_every', days: num(v.bt_days, 7) } : { kind: v.bt }) : { kind: 'incremental' },
-        dest_folders: folders()
+        dest_folders: folders(),
+        bandwidth: v.lim ? { upload_kib: Math.max(kibOf(v.up), 0), download_kib: Math.max(kibOf(v.down), 0) } : { upload_kib: 0, download_kib: 0 }
       };
     }
     /* The folder chosen on each picked storage ("" or none: its top). */
@@ -481,7 +499,9 @@
               h(A.Field, { label: 'Or type paths (one per line)', multiline: true, rows: 2, bind: form.bind('paths'), placeholder: src.kind === 'storage' ? 'Photos/2026' : windows ? 'C:\\Users' : '/srv/data',
                 help: src.kind === 'storage' ? 'Paths inside the storage, without a leading /. A folder that does not exist yet is skipped with a warning.' : 'Absolute paths on ' + src.name + (windows ? '. Open files are read through a Volume Shadow Copy.' : '. A folder that does not exist yet is skipped with a warning.') })));
         } },
-      { title: 'Options', summary: (typed() ? BT_WORD(v) + ' · ' : '') + (src && (src.kind === 'files' || src.kind === 'storage') && A.lines(v.excludes).length ? A.lines(v.excludes).length + ' exclude(s)' : 'defaults') + (v.enabled ? '' : ' · disabled'), ready: v.bt !== 'full_every' || (num(v.bt_days, 0) >= 1 && num(v.bt_days, 0) <= 366), why: 'A full backup every 1 to 366 days',
+      { title: 'Options', summary: (typed() ? BT_WORD(v) + ' · ' : '') + (src && (src.kind === 'files' || src.kind === 'storage') && A.lines(v.excludes).length ? A.lines(v.excludes).length + ' exclude(s)' : 'defaults') + LIMIT_WORD(v) + (v.enabled ? '' : ' · disabled'),
+        ready: (v.bt !== 'full_every' || (num(v.bt_days, 0) >= 1 && num(v.bt_days, 0) <= 366)) && (!v.lim || (limitOk(v.up) && limitOk(v.down))),
+        why: v.lim && !(limitOk(v.up) && limitOk(v.down)) ? 'A speed limit is a number of Mbit/s from 0.13 (or empty for none)' : 'A full backup every 1 to 366 days',
         render: function () {
           if (!src) return null;
           var files = (src.kind === 'files' && !cmdJob) || src.kind === 'storage';
@@ -502,6 +522,13 @@
                 h(A.Field, { label: 'Before (one argument per line)', multiline: true, rows: 2, placeholder: '/usr/bin/systemctl\nstop\nmyapp', bind: form.bind('before'), help: 'A program and its arguments, one per line (no shell). Use it to pause an application for a consistent copy. If it fails, nothing is backed up.' }),
                 h(A.Field, { label: 'After (one argument per line)', multiline: true, rows: 2, placeholder: '/usr/bin/systemctl\nstart\nmyapp', bind: form.bind('after'), help: 'Runs after the backup, also when it failed, so a paused application always starts again.' })),
               h(A.Field, { label: 'Time limit per command (seconds; default 600)', type: 'number', bind: form.bind('hook_timeout') })) : null,
+            h(A.Check, { label: 'Limit the network speed', hint: 'Keep backups from filling a slow or shared line.', bind: form.check('lim'),
+              help: 'Applies whenever this job’s data crosses the network: network and cloud storage, linked hubs, and every job that runs on an agent. USB disks and folders on this hub always run at full speed. Leave a field empty for no limit.' }),
+            v.lim ? h('div', { className: 'app-grid2' },
+              h(A.Field, { label: 'Upload (Mbit/s)', placeholder: 'e.g. 20', bind: form.bind('up'), inputMode: 'decimal',
+                hint: limitOk(v.up) ? 'Backups: what goes to the storage.' : 'A number from 0.13 up, or empty for no limit.' }),
+              h(A.Field, { label: 'Download (Mbit/s)', placeholder: 'no limit', bind: form.bind('down'), inputMode: 'decimal',
+                hint: limitOk(v.down) ? 'Restores and checks: what is read back.' : 'A number from 0.13 up, or empty for no limit.' })) : null,
             h(A.Check, { label: 'Enabled', hint: 'A disabled job keeps its settings and backups but does not run.', bind: form.check('enabled') }));
         } },
       { title: 'Store on', summary: v.target === 'any' ? 'any shelf disk' : targets.map(function (d) { var f = folders()[d.id]; return A.destName(d) + (f ? ' › ' + f : ''); }).join(', ') || null, ready: whereReady && storageAck, why: !storageAck ? 'Confirm the change of storage' : v.target === 'any' ? 'No USB disk is registered: choose “This storage”' : 'Choose at least one storage location',

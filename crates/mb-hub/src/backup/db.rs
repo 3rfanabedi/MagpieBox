@@ -400,6 +400,7 @@ pub(super) async fn restore(
                 format!("agent {} restores the database backup", agent.name),
             )
             .await;
+            let limits = ctx.agent_bandwidth().await;
             let task = RestoreTask {
                 repo_path: relay.path(),
                 password: repo.password().to_string(),
@@ -408,6 +409,8 @@ pub(super) async fn restore(
                 include: Vec::new(),
                 guest: None,
                 database: Some(r),
+                limit_upload_kib: limits.upload_kib,
+                limit_download_kib: limits.download_kib,
             };
             let result = agent::run_on(ctx, &agent, Task::Restore(task)).await;
             relay.stop().await;

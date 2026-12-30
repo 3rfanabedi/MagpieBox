@@ -175,6 +175,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "job_folders",
         include_str!("../migrations/0035_job_folders.sql"),
     ),
+    (
+        36,
+        "job_bandwidth",
+        include_str!("../migrations/0036_job_bandwidth.sql"),
+    ),
 ];
 
 /// First line of a migration that rebuilds a table other tables refer to

@@ -652,6 +652,11 @@ impl Spec {
         )
     }
 
+    /// Reached over the network (everything but a folder on the hub).
+    pub fn over_network(&self) -> bool {
+        !matches!(self, Spec::LocalPath { .. })
+    }
+
     /// Storage whose folders can be chosen (not a rest-server or a linked
     /// hub, which keep their own layout).
     pub fn has_folders(&self) -> bool {

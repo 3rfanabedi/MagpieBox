@@ -380,7 +380,8 @@ async fn run_restic(
         Ok(r) => r,
         Err(e) => return failed("restic", format!("restic on this machine: {e}")),
     };
-    let repo = hub_repo(agent, &t.repo_path, &t.password);
+    let repo = hub_repo(agent, &t.repo_path, &t.password)
+        .with_bandwidth(bandwidth(t.limit_upload_kib, t.limit_download_kib));
     let spec = BackupSpec {
         paths,
         excludes: t.excludes.clone(),
@@ -468,6 +469,20 @@ async fn run_restic(
     }
 }
 
+/// The job's speed limits, as the hub sent them (0: none).
+fn bandwidth(upload_kib: u32, download_kib: u32) -> mb_restic::Bandwidth {
+    let b = mb_restic::Bandwidth {
+        upload_kib,
+        download_kib,
+    };
+    // The hub checked them; anything else is ignored, not trusted.
+    if b.check().is_ok() {
+        b
+    } else {
+        mb_restic::Bandwidth::default()
+    }
+}
+
 /// The job's repository through the hub, with this agent's certificate.
 fn hub_repo(agent: &Agent, repo_path: &str, password: &str) -> Repo {
     let location = PathBuf::from(format!("rest:{}{}", agent.state.url, repo_path));
@@ -522,7 +537,8 @@ async fn restore(agent: &Agent, job_id: &str, t: RestoreTask) -> JobResult {
         Ok(r) => r,
         Err(e) => return failed("restic", format!("restic on this machine: {e}")),
     };
-    let repo = hub_repo(agent, &t.repo_path, &t.password);
+    let repo = hub_repo(agent, &t.repo_path, &t.password)
+        .with_bandwidth(bandwidth(t.limit_upload_kib, t.limit_download_kib));
     log(
         agent,
         job_id,
@@ -577,7 +593,8 @@ async fn restore_guest(agent: &Agent, job_id: &str, t: RestoreTask, g: GuestRest
         Ok(r) => r,
         Err(e) => return failed("restic", format!("restic on this machine: {e}")),
     };
-    let repo = hub_repo(agent, &t.repo_path, &t.password);
+    let repo = hub_repo(agent, &t.repo_path, &t.password)
+        .with_bandwidth(bandwidth(t.limit_upload_kib, t.limit_download_kib));
     let (cancel_tx, cancel_rx) = watch::channel(false);
     let heartbeat = {
         let (agent, job_id) = (agent.clone(), job_id.to_string());
@@ -635,7 +652,8 @@ async fn restore_db(
         Ok(r) => r,
         Err(e) => return failed("restic", format!("restic on this machine: {e}")),
     };
-    let repo = hub_repo(agent, &t.repo_path, &t.password);
+    let repo = hub_repo(agent, &t.repo_path, &t.password)
+        .with_bandwidth(bandwidth(t.limit_upload_kib, t.limit_download_kib));
     let (cancel_tx, cancel_rx) = watch::channel(false);
     let heartbeat = {
         let (agent, job_id) = (agent.clone(), job_id.to_string());

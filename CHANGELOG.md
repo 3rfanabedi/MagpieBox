@@ -8,6 +8,31 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases before
 
 ## Unreleased
 
+## [1.2.8] - 2026-12-30
+
+Speed limits for backup jobs, and a README that explains how data
+travels and how it is protected.
+
+- **Limit the network speed** (backup job wizard, *Options*): an upload
+  limit for backups and a download limit for restores and checks, in
+  Mbit/s. They apply whenever the job's data crosses the network: network
+  and cloud storage, linked hubs, and every job that runs on an agent. USB
+  disks and folders on the hub stay at full speed. The job's page shows
+  the limits. Jobs in the API have `bandwidth`
+  (`{"upload_kib": n, "download_kib": n}`, KiB/s, 0 for none, 16 to
+  10000000); restic gets them as `--limit-upload` / `--limit-download`.
+- **README:** a new *How your data travels* section: how restic packs,
+  compresses, deduplicates and encrypts the data, the protocol and
+  protection of each path (agent, cloud, SFTP, rest-server, shares, linked
+  hubs, web UI), and how MagpieBox handles slow or unstable connections.
+
+#### Upgrading
+
+- Agents need upgrading: only for speed limits on jobs that run on an
+  agent. Older agents keep working and run those jobs at full speed.
+- Linked hubs: hubs on 1.2.7 keep working with this one.
+- Rollback possible: yes (sudo mbctl upgrade --rollback), but this release changes the database (a backup job's speed limits): a rollback puts back the copy taken before the upgrade, so changes made after the upgrade are lost.
+
 ## [1.2.7] - 2026-12-29
 
 A real calendar, and a folder per backup job on its storage. Agents and

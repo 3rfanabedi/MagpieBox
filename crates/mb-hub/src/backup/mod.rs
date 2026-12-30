@@ -431,7 +431,30 @@ impl Ctx {
             })?;
         let pw = String::from_utf8(pw.to_vec())
             .map_err(|_| Stop::Failed("the stored repository password is corrupt".into()))?;
-        Ok(Repo::new(PathBuf::new(), Zeroizing::new(pw)))
+        let limits = self.bandwidth(source_id).await;
+        Ok(Repo::new(PathBuf::new(), Zeroizing::new(pw)).with_bandwidth(limits))
+    }
+
+    /// The job's speed limits over the network (none for a removed job).
+    async fn bandwidth(&self, source_id: &str) -> store::Bandwidth {
+        let id = source_id.to_string();
+        self.state
+            .db
+            .call(move |c| Ok(store::source(c, &id)?))
+            .await
+            .ok()
+            .flatten()
+            .map(|s| s.bandwidth)
+            .unwrap_or_default()
+    }
+
+    /// The limits for work an agent does for this job: its data always
+    /// crosses the network to the hub.
+    async fn agent_bandwidth(&self) -> store::Bandwidth {
+        match &self.job.source_id {
+            Some(id) => self.bandwidth(id).await,
+            None => store::Bandwidth::default(),
+        }
     }
 }
 
