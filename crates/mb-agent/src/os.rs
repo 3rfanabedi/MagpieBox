@@ -150,6 +150,43 @@ pub fn free_bytes(path: &Path) -> Option<u64> {
     win::space(path).map(|(free, _)| free)
 }
 
+/// Give the agent's systemd service its soft memory limit when it has none
+/// yet (agents installed before 1.2.10: an upgrade replaces only the
+/// program). `systemctl daemon-reload` applies it to the running service.
+/// Only for the service the installer made; an existing drop-in, ours or
+/// the admin's own, is left alone.
+#[cfg(target_os = "linux")]
+pub fn limit_memory() {
+    use mb_proto::agent::{MEMORY_DROPIN, MEMORY_DROPIN_PATH};
+    use std::os::unix::fs::PermissionsExt;
+    let dropin = std::path::Path::new(MEMORY_DROPIN_PATH);
+    let under_systemd = std::env::var_os("INVOCATION_ID").is_some()
+        && std::path::Path::new("/run/systemd/system").exists()
+        && std::path::Path::new("/etc/systemd/system/mb-agent.service").exists();
+    if !under_systemd || dropin.exists() {
+        return;
+    }
+    let wrote = (|| -> std::io::Result<()> {
+        let dir = dropin.parent().unwrap_or(std::path::Path::new("/"));
+        std::fs::create_dir_all(dir)?;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755))?;
+        std::fs::write(dropin, MEMORY_DROPIN)?;
+        std::fs::set_permissions(dropin, std::fs::Permissions::from_mode(0o644))
+    })();
+    if let Err(e) = wrote {
+        tracing::warn!("could not set the agent's memory limit: {e}");
+        return;
+    }
+    match std::process::Command::new("systemctl")
+        .arg("daemon-reload")
+        .status()
+    {
+        Ok(s) if s.success() => tracing::info!("memory limit set ({MEMORY_DROPIN_PATH})"),
+        Ok(s) => tracing::warn!("systemctl daemon-reload: {s}"),
+        Err(e) => tracing::warn!("systemctl daemon-reload: {e}"),
+    }
+}
+
 /// Put the agent into a job object that ends every process it started
 /// when the agent ends, crashed or not (Windows has no control group for
 /// a service), and give way to the machine's real work: below-normal

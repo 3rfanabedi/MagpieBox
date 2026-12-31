@@ -108,10 +108,57 @@ the [install guide](../guide/install.md#upgrading).
 The MagpieBox and restic versions, the site name (**Rename site…**: shown
 in notifications, on new disk labels, in the Recovery Kit and to linked
 hubs), the site id, uptime, and the **tools on this hub**: every program
-MagpieBox uses (restic, rclone, the database tools, smartmontools…), its
-version, and whether it is missing.
+MagpieBox uses (restic, rclone, the database tools, smartmontools…) and
+whether it is installed. Every install and upgrade installs all of them, so
+the card normally says **complete**. If one went missing, a warning lists
+it with the command that puts it back, on the hub as root:
+`sudo bash /usr/local/share/magpiebox/install.sh --tools-only`. *Show all*
+lists every program and where it is.
 
 ![About this hub](img/settings-about.webp)
+
+## Memory use
+
+MagpieBox is meant to stay small: the hub itself needs about 50 MB, and
+2 GB of RAM is plenty for the whole machine (4 GB for large repositories
+or many jobs at once).
+
+Backups read and write many files, and Linux keeps them in RAM as **file
+cache**. That is normally harmless, since Linux gives cache back as soon as
+a program needs memory. On a virtual machine, though, the host cannot take
+it back, and the VM looks full. So the hub's service has a **soft memory
+limit** (2 GB): above it, Linux drops the hub's own cache first, the files
+a backup read once.
+
+*About this hub* and the **Memory** line of *Hub health* on the
+[Overview](overview.md#hub-health) show:
+
+| Figure | Meaning |
+|---|---|
+| **Used** (the large number) | memory of the hub and the programs it runs: restic, rclone, database tools |
+| **Limit** | the soft limit (systemd's `2G` is 2 GiB, shown as 2.1 GB) |
+| **Cache** | files kept in RAM for the hub; given back first |
+
+If the programs reach 80 % of the limit, the Overview warns: past the limit
+Linux slows them down rather than stopping them. Very large repositories
+(tens of TB) can need more. Raise the limit on the hub:
+
+    sudo systemctl edit mb-hub
+
+add
+
+    [Service]
+    MemoryHigh=4G
+
+save, then `sudo systemctl restart mb-hub`. Upgrades keep your setting.
+
+**Machines with the agent** get a limit of 1 GB, so backups don't push
+the machine's own useful cache (its databases, its applications) out of
+RAM. To change it, on that machine: `sudo systemctl edit mb-agent`, the
+same lines, then `sudo systemctl restart mb-agent`.
+
+**The VM's own RAM:** if the hub is a VM, give it 2 to 4 GB. RAM beyond
+that only fills with cache that the host could use for other machines.
 
 ---
 ← [Notifications](notifications.md) · [Help home](README.md) · Next: [Network and security](network-and-security.md) →

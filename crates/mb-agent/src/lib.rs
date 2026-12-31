@@ -331,6 +331,8 @@ impl Agent {
     pub async fn run(&self, stop: impl std::future::Future<Output = ()>) -> Result<()> {
         tokio::pin!(stop);
         os::contain_children();
+        #[cfg(target_os = "linux")]
+        os::limit_memory();
         // restic or hook helpers left over from a run that did not end cleanly.
         mb_restic::orphans::reap(&[self.work_dir.as_path(), self.dir.as_path()]).await;
         // Guests a backup left changed (libvirt overlay disks).

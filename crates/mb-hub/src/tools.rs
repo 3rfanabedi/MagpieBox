@@ -26,6 +26,9 @@ pub struct ToolState {
 pub struct Status {
     pub tools: Vec<ToolState>,
     pub missing: usize,
+    /// Whether missing programs are reported (`[tools] check`); a
+    /// development hub may turn it off, and then `missing` is 0.
+    pub checked: bool,
     /// Programs that run on the machine being backed up, never here.
     pub on_source_machines: usize,
     pub repair: &'static str,
@@ -74,6 +77,7 @@ pub fn check(state: &AppState) -> Status {
         } else {
             0
         },
+        checked: state.cfg.tools.check,
         on_source_machines: all.iter().filter(|t| !t.source.on_hub()).count(),
         tools,
         repair: REPAIR,

@@ -21,7 +21,27 @@ for a in $(hostname -I 2>/dev/null || true); do forbid="$forbid,$a"; done
 # only names with a dot or a dash, and addresses, are checked.
 forbid=$(tr ',' '\n' <<<"$forbid" | grep -E '[.:-]' | paste -sd, -)
 
-MB_UI_SHOTS="$work" MB_UI_FORBID="$forbid" \
+# The demo should look like an installed hub, which has every program in
+# packaging/hub-tools.txt. Programs this machine lacks get a stand-in that
+# only fails, at the end of PATH, so no real program is hidden.
+stubs="$work/tools"
+mkdir -p "$stubs"
+while read -r program source _; do
+  case "$program" in ''|'#'*) continue ;; esac
+  case "$source" in server|lib) continue ;; esac
+  PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin" command -v "$program" >/dev/null 2>&1 && continue
+  printf '#!/bin/sh\necho "%s: a stand-in for the help screenshots" >&2\nexit 1\n' "$program" > "$stubs/$program"
+  chmod 0755 "$stubs/$program"
+done < packaging/hub-tools.txt
+
+# Build first, then run the demo hub the way a hub runs: in a control group
+# of its own with the service's memory limit (MemoryHigh= of
+# mb-hub.service), and Chromium outside it, so the memory figures on the
+# pictures are the hub's own.
+cargo test -p mb-hub --test ui --no-run
+limit=$(sed -n 's/^MemoryHigh=//p' packaging/systemd/mb-hub.service)
+PATH="$PATH:$stubs" MB_UI_SHOTS="$work" MB_UI_FORBID="$forbid" MB_UI_OWN_SCOPE=1 \
+  systemd-run --scope --quiet --collect -p "MemoryHigh=$limit" -- \
   cargo test -p mb-hub --test ui help_screenshots -- --ignored --nocapture
 
 mkdir -p "$out"

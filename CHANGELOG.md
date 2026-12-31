@@ -8,6 +8,48 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases before
 
 ## Unreleased
 
+## [1.2.10] - 2026-12-31
+
+The hub and its agents keep their memory small, and a fix on the tools
+card.
+
+- **A soft memory limit for the hub** (`MemoryHigh=2G` in
+  `mb-hub.service`). Backups read and write many files, and Linux keeps
+  them in RAM as file cache charged to the hub's service; on a VM the host
+  cannot take that back, so a hub with 12 GB of RAM showed about 10 GB in
+  use while its programs needed about 50 MB. Above the limit Linux now
+  drops the hub's own cache first. Programs are only slowed if their own
+  memory reaches the limit.
+- **Agents on Linux get a 1 GB limit** the same way, so backups do not push
+  a machine's own useful cache (its databases, its applications) out of
+  RAM. New installs get it from the install command; agents already
+  installed add it themselves when they start after the upgrade.
+- **Memory on the Overview:** *Hub health* has a *Memory* line (the
+  programs' memory, the limit, the cache), *About this hub* shows the
+  same, and the Overview warns when the programs reach 80 % of the limit,
+  with how to raise it. `GET /api/v1/status` has `memory`
+  (`program_bytes`, `cache_bytes`, `limit_bytes`).
+- **Fixed:** with `[tools] check = false` (development hubs) the *Tools on
+  this hub* card said "complete, all installed" above a list of missing
+  programs. It now says that missing programs are not reported there, and
+  how many are installed. `GET /api/v1/system/tools` has `checked`.
+
+#### Help
+
+- [Memory use](docs/help/settings.md#memory-use): what the numbers mean
+  and how to change the limit for the hub or an agent.
+- [About this hub](docs/help/settings.md#about-this-hub): the tools card
+  and what to do when a program is missing.
+- [Hub health](docs/help/overview.md#hub-health) on the Overview.
+
+#### Upgrading
+
+`sudo mbctl upgrade` installs the new service file with the limit; no
+database change. A limit you set yourself with `systemctl edit mb-hub` is
+kept and wins. Agents need upgrading only for their own limit; 1.2.9
+agents keep working. Rollback to 1.2.9 puts the old service file back,
+without the limit.
+
 ## [1.2.9] - 2026-12-30
 
 A full help, with screenshots, for every page of the app, and a check that

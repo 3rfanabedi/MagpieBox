@@ -383,6 +383,7 @@
       t.missing ? h(MB.Alert, { tone: 'warning', title: t.missing + (t.missing === 1 ? ' program is' : ' programs are') + ' missing' },
           'Features that use ' + (t.missing === 1 ? 'it' : 'them') + ' fail until ' + (t.missing === 1 ? 'it is' : 'they are') + ' back. Install them again on the hub, as root:',
           h('div', { className: 'app-secret mb-mono' }, t.repair))
+        : t.checked === false ? h('p', { className: 'mb-t2' }, 'Missing programs are not reported on this hub ([tools] check = false in hub.toml, for a development hub): ' + t.tools.filter(function (x) { return x.path; }).length + ' of ' + t.tools.length + ' are installed.')
         : h('p', { className: 'mb-t2' }, h(MB.Badge, { kind: 'job', state: A.jobState('succeeded'), label: 'complete' }), ' All ' + t.tools.length + ' programs MagpieBox uses on this hub are installed: database clients, cloud and network-share tools, disk tools, SNMP. Every upgrade installs what a new feature needs.'),
       h('p', { className: 'mb-t3' }, t.on_source_machines + ' more run on the machines being backed up, through the agent there (hypervisor tools, and databases whose server writes its backup on its own disk: SQL Server, Oracle, ClickHouse, Elasticsearch, Neo4j, Cassandra).'),
       rows.length ? h(A.Table, { cols: ['Program', 'Used for', 'Installed from', 'Where'], rows: rows.map(function (x) {
@@ -462,6 +463,7 @@
           actions: admin && st ? h(MB.Button, { size: 'sm', icon: 'settings', onClick: function () { dlg.show('rename'); } }, 'Rename site…') : null },
           dlg.open === 'rename' && window.MBSiteNameDialog ? h(window.MBSiteNameDialog, { name: st.site_name, onClose: dlg.close, onDone: function () { dlg.close(); core.reload(); } }) : null,
           st ? h(A.Kv, { items: { MagpieBox: st.version, restic: eng && eng.restic_version, Site: st.site_name, 'Site id': st.site_id, Uptime: A.span(st.uptime_seconds * 1000), 'Last event': '#' + st.last_event_seq } }) : null,
+          st && st.memory ? h('p', { className: 'mb-hint' }, 'Memory: the hub and the programs it runs use ' + A.bytes(st.memory.program_bytes) + (st.memory.limit_bytes ? ' of a ' + A.bytes(st.memory.limit_bytes) + ' limit' : ' (no limit)') + '; ' + A.bytes(st.memory.cache_bytes) + ' of file cache, given back first. To change the limit: systemctl edit mb-hub, add [Service] and MemoryHigh=4G (or another size), then systemctl restart mb-hub.') : null,
           h('p', { className: 'mb-t3', style: { marginTop: 12 } }, 'Metrics for Prometheus at ', h('code', null, '/metrics'), '; health at ', h('code', null, '/healthz'), '. USB allow-rules: ', h('a', { href: '#disks/devices' }, 'Disks › Devices & allow-rules'), '.')),
           h(MB.BentoCard, { key: 'tools', span: 12, icon: 'settings', title: 'Tools on this hub', meta: 'installed with MagpieBox' }, h(HubTools))]
       : [h(MB.BentoCard, { key: 'm', span: 12, icon: 'user', title: 'My account' }, h(Forms.Account, { reload: function () { bump(function (n) { return n + 1; }); core.reload(); } }))];

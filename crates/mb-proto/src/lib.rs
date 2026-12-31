@@ -47,6 +47,29 @@ pub struct StatusResponse {
     pub last_event_seq: i64,
     pub pending_deliveries: i64,
     pub failed_deliveries: i64,
+    /// The hub service's memory (cgroup v2); absent where it cannot be read
+    /// and from hubs before 1.2.10.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<MemoryUse>,
+}
+
+/// The memory of the hub's service: its programs (the hub, restic, rclone,
+/// dump tools), the file cache charged to it, and its soft limit
+/// (`MemoryHigh=` of `mb-hub.service`; above it the cache is evicted first).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryUse {
+    pub program_bytes: u64,
+    pub cache_bytes: u64,
+    pub limit_bytes: Option<u64>,
+}
+
+impl MemoryUse {
+    /// The programs' own memory is at 80 % of the limit or more: past the
+    /// limit the kernel slows them down, so it should be raised.
+    pub fn near_limit(&self) -> bool {
+        self.limit_bytes
+            .is_some_and(|l| u128::from(self.program_bytes) * 10 >= u128::from(l) * 8)
+    }
 }
 
 /// `POST /api/v1/events/test`.

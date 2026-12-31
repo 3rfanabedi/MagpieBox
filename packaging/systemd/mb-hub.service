@@ -14,6 +14,17 @@ RestartSec=5s
 KillMode=control-group
 TimeoutStopSec=90s
 
+# Memory: a soft limit for the hub and everything it runs. Backups read
+# and write many files, and Linux keeps them in RAM as cache charged to
+# this service; on a VM the host cannot take that back. Above the limit
+# the kernel evicts this service's cache first (files a backup read once),
+# so the hub stays small. Programs are slowed only if their own memory
+# reaches it; the Overview warns at 80 %. To change it (large repositories,
+# many jobs at once): `systemctl edit mb-hub` with
+#   [Service]
+#   MemoryHigh=4G
+MemoryHigh=2G
+
 # Files the hub creates are private by default.
 UMask=0077
 StateDirectory=magpiebox

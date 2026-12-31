@@ -17,6 +17,7 @@ pub mod heartbeat;
 pub mod http;
 pub mod hypervisors;
 pub mod index;
+pub mod memory;
 pub mod monitoring;
 pub mod netguard;
 pub mod notify;

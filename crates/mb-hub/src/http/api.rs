@@ -75,6 +75,7 @@ pub async fn status(
         last_event_seq: seq,
         pending_deliveries: pending,
         failed_deliveries: failed,
+        memory: crate::memory::current(),
     }))
 }
 

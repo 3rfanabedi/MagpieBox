@@ -100,6 +100,15 @@
     subsystems.push({ name: 'Vault', state: status.vault === 'unlocked' ? 'healthy' : 'down', label: status.vault === 'unlocked' ? 'Unlocked' : 'Locked', detail: (status.vault_mode || '').replace('_', ' ') });
     subsystems.push({ name: 'restic', state: engine.available ? 'healthy' : 'down', detail: engine.restic_version || 'missing' });
     subsystems.push({ name: 'Online storage', state: unreachable ? 'degraded' : 'healthy', detail: online.length ? (online.length - unreachable) + ' of ' + online.length + ' reachable' : 'none added' });
+    /* The service's own memory and its soft limit (MemoryHigh=); the file
+       cache charged to it is evicted first and is not counted as use. */
+    var mem = status.memory;
+    if (mem) {
+      var near = mem.limit_bytes && mem.program_bytes * 10 >= mem.limit_bytes * 8;
+      subsystems.push({ name: 'Memory', state: near ? 'degraded' : 'healthy', label: A.bytes(mem.program_bytes),
+        detail: (mem.limit_bytes ? 'limit ' + A.bytes(mem.limit_bytes) : 'no limit') + ' · cache ' + A.bytes(mem.cache_bytes) });
+      if (near) issues.push({ severity: 'warning', title: 'The hub is near its memory limit', detail: 'Its programs use ' + A.bytes(mem.program_bytes) + ' of ' + A.bytes(mem.limit_bytes) + '; past the limit backups slow down. Raise it: systemctl edit mb-hub, add [Service] and MemoryHigh=4G, then restart mb-hub.', action: { label: 'How', href: '#settings/about' } });
+    }
     subsystems.push({ name: 'Notifier', state: status.failed_deliveries ? 'degraded' : 'healthy', detail: status.pending_deliveries + ' pending · ' + status.failed_deliveries + ' failed' });
     var peers = (d['/peers'] || []).filter(function (x) { return x.state === 'active'; });
     var stale = peers.filter(function (x) { return x.stale; });

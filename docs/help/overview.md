@@ -40,7 +40,8 @@ page takes it back.
 
 ## Hub health
 
-Each part of the hub with its state: the web API, the vault, restic, online
+Each part of the hub with its state: the web API, the vault, restic, its
+**memory** ([what the numbers mean](settings.md#memory-use)), online
 storage, notifications and links to other hubs. Below: how many sources are
 protected, the newest backup, the last day's results, and the oldest copy
 that has not been read back recently. The arrow at the top right evaluates

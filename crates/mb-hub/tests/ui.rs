@@ -1253,7 +1253,10 @@ async fn remote_monitoring_settings_save_from_the_page() {
                 // Every program the hub uses, under About this hub.
                 { "go": "settings/about" },
                 { "wait_for": "Tools on this hub" },
-                { "expect": "programs MagpieBox uses on this hub are installed" },
+                // This test hub does not report missing programs ([tools]
+                // check = false), and the card says so rather than "complete".
+                { "expect": "Missing programs are not reported on this hub" },
+                { "absent": "programs MagpieBox uses on this hub are installed" },
                 { "click": "Show all" },
                 { "expect": "apt.postgresql.org" },
                 { "check": true }
@@ -1841,6 +1844,9 @@ async fn help_screenshots() {
     let demo = |agents: &'static str| {
         move |c: &mut Config| {
             c.agents.public_url = Some(agents.into());
+            // Like an installed hub: missing programs are reported
+            // (help-shots.sh puts stand-ins for the ones this machine lacks).
+            c.tools.check = true;
         }
     };
     let hub = start_custom(

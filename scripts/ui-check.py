@@ -35,6 +35,9 @@ Each step is one JSON object:
                                      field shows one of those words (the
                                      machine's own names and addresses)
 
+With MB_UI_OWN_SCOPE=1 Chromium runs in a systemd scope of its own (its
+memory is not counted with the hub's).
+
 Every console error, warning or uncaught exception fails the run. Exit
 status 0 when every step passed; the first failure is printed and exits 1.
 """
@@ -89,8 +92,11 @@ class Page:
         self.prof = tempfile.mkdtemp(prefix='mb-ui-')
         port = self.free_port()
         self.log = open(os.path.join(self.prof, 'chromium.log'), 'w+')
+        # MB_UI_OWN_SCOPE=1: Chromium in a control group of its own, so the
+        # demo hub's memory figures (help-shots.sh) are the hub's alone.
+        scope = ['systemd-run', '--scope', '--quiet', '--collect', '--'] if os.environ.get('MB_UI_OWN_SCOPE') == '1' else []
         self.proc = subprocess.Popen(
-            [chromium(), '--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', '--disable-extensions',
+            scope + [chromium(), '--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', '--disable-extensions',
              # A test tool: hubs with their own CA (tls = "auto") are fine.
              '--ignore-certificate-errors',
              '--remote-debugging-port=%d' % port, '--user-data-dir=' + self.prof, '--window-size=%d,%d' % (width, height), 'about:blank'],

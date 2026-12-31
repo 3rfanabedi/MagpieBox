@@ -17,6 +17,22 @@ use serde::{Deserialize, Serialize};
 
 pub const PREFIX: &str = "/agent/v1";
 
+/// Where the Linux agent's memory limit lives: a drop-in of its systemd
+/// unit, written by the installer, and by the agent itself at start-up
+/// when it is missing (agents installed before 1.2.10; an upgrade only
+/// replaces the program). `systemctl edit mb-agent` (override.conf, read
+/// after it) changes the limit.
+pub const MEMORY_DROPIN_PATH: &str =
+    "/etc/systemd/system/mb-agent.service.d/10-magpiebox-memory.conf";
+
+/// The drop-in: a soft limit for the agent and the restic and hooks it
+/// runs. A backup reads every file it saves, and Linux keeps them as cache
+/// charged to the agent, pushing the machine's own useful cache (its
+/// databases, its applications) out. Above the limit the kernel evicts the
+/// agent's cache first; the programs are slowed only if their own memory
+/// reaches it.
+pub const MEMORY_DROPIN: &str = "# Written by MagpieBox. To change the limit: systemctl edit mb-agent\n[Service]\nMemoryHigh=1G\n";
+
 /// The agent protocol this build speaks (ADR-013). Raised when a hub needs
 /// something an older agent cannot do; a hub works with agents of its own
 /// protocol and the one before ([`MIN_PROTOCOL`]).

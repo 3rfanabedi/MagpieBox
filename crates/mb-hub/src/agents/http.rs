@@ -508,12 +508,19 @@ async fn download_sums(
     Ok(([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], data).into_response())
 }
 
+/// The Linux installer for this hub's address and key pin.
+fn linux_installer(url: &str, pin: &str) -> String {
+    INSTALL_SH
+        .replace("@URL@", url)
+        .replace("@PIN@", pin)
+        .replace("@MEMORY_PATH@", mb_proto::agent::MEMORY_DROPIN_PATH)
+        .replace("@MEMORY_DROPIN@", mb_proto::agent::MEMORY_DROPIN)
+}
+
 /// The Linux installer. It contains no secrets: the token is an argument.
 async fn install_sh(State(state): State<Arc<AppState>>) -> HubResult<Response> {
     let ca = state.agent_ca.as_ref().ok_or(HubError::NotFound)?;
-    let script = INSTALL_SH
-        .replace("@URL@", &super::public_url(&state))
-        .replace("@PIN@", &ca.server_pin);
+    let script = linux_installer(&super::public_url(&state), &ca.server_pin);
     Ok((
         [(header::CONTENT_TYPE, "text/x-shellscript; charset=utf-8")],
         script,
@@ -670,6 +677,12 @@ IOWeight=20
 [Install]
 WantedBy=multi-user.target
 UNIT
+  # A soft memory limit, so the files a backup reads do not fill this
+  # machine's RAM as cache (systemctl edit mb-agent changes it).
+  install -d -m 0755 "$(dirname "@MEMORY_PATH@")"
+  cat > "@MEMORY_PATH@" <<'DROPIN'
+@MEMORY_DROPIN@DROPIN
+  chmod 0644 "@MEMORY_PATH@"
   systemctl daemon-reload
   systemctl enable mb-agent
   systemctl restart mb-agent
@@ -682,6 +695,28 @@ fi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_linux_installer_sets_the_agents_memory_limit() {
+        let sh = linux_installer("https://hub.example:8444", "sha256//AAAA");
+        assert!(!sh.contains('@'), "a placeholder is left: {sh}");
+        let want = format!(
+            "cat > \"{p}\" <<'DROPIN'\n{d}DROPIN\n  chmod 0644 \"{p}\"",
+            p = mb_proto::agent::MEMORY_DROPIN_PATH,
+            d = mb_proto::agent::MEMORY_DROPIN
+        );
+        assert!(sh.contains(&want), "{sh}");
+        assert!(mb_proto::agent::MEMORY_DROPIN.contains("\nMemoryHigh=1G\n"));
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("install.sh");
+        std::fs::write(&f, &sh).unwrap();
+        let st = std::process::Command::new("sh")
+            .arg("-n")
+            .arg(&f)
+            .status()
+            .unwrap();
+        assert!(st.success(), "sh -n failed");
+    }
 
     #[test]
     fn agents_may_add_but_never_delete_or_rewrite_the_repository() {
