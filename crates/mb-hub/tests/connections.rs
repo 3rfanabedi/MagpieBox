@@ -2384,7 +2384,7 @@ async fn a_speed_limit_slows_network_storage_only() {
             .await;
         assert!(s.is_client_error(), "{bad} accepted: {r}");
     }
-    let limit = json!({ "upload_kib": 256, "download_kib": 256 });
+    let limit = json!({ "upload_kib": 64, "download_kib": 64 });
     let (s, job) = hub
         .post(
             "/api/v1/backup-jobs",
@@ -2421,7 +2421,7 @@ async fn a_speed_limit_slows_network_storage_only() {
     let fast = t.elapsed();
     assert_eq!(j["job"]["state"], "succeeded", "{j}");
 
-    // A rest-server over the network: 2 MiB at 256 KiB/s takes 8 s or more.
+    // A rest-server over the network: 2 MiB at 64 KiB/s takes 32 s or more.
     let port = free_port();
     let _rest = serve(
         Command::new(&rs)
@@ -2443,9 +2443,11 @@ async fn a_speed_limit_slows_network_storage_only() {
     let slow = t.elapsed();
     assert_eq!(j["job"]["state"], "succeeded", "{j}");
     // The same job, the same work: only the upload is slower (2 MiB at
-    // 256 KiB/s is 8 s); were the folder limited too, both would match.
+    // 64 KiB/s is 32 s); were the folder limited too, both would match.
+    // Half of that is the margin: the rest of a run (checks, the hub's
+    // own steps) varies by several seconds on slow CI machines.
     assert!(
-        slow >= fast + Duration::from_secs(5),
+        slow >= fast + Duration::from_secs(16),
         "upload limit not applied to the network only: folder {fast:?}, rest-server {slow:?}"
     );
 
@@ -2462,7 +2464,7 @@ async fn a_speed_limit_slows_network_storage_only() {
     assert_eq!(r["job"]["state"], "succeeded", "{r}");
     let slow = t.elapsed();
     assert!(
-        slow >= fast + Duration::from_secs(5),
+        slow >= fast + Duration::from_secs(16),
         "download limit not applied: folder {fast:?}, rest-server {slow:?}"
     );
     assert_eq!(
