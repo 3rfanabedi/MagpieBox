@@ -8,6 +8,21 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases before
 
 ## Unreleased
 
+## [1.2.12] - 2026-12-31
+
+- **Fixed:** for a moment after a backup was stopped or finished, its page
+  (and `GET /api/v1/jobs/<id>`) could still show live progress ("Stopping…")
+  next to the final state. A finished job never has live progress now.
+
+#### Help
+
+- [A run's page](docs/help/backup-jobs.md#a-runs-page): following and
+  stopping a backup.
+
+#### Upgrading
+
+Nothing to do: no database change; agents and linked hubs need nothing.
+
 ## [1.2.11] - 2026-12-31
 
 No more AF_VSOCK messages on the console of a hub VM.

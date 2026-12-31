@@ -387,7 +387,7 @@ pub async fn api_job(
     Path(id): Path<String>,
 ) -> HubResult<Json<serde_json::Value>> {
     let progress = state.backups.progress(&id);
-    let live = state.backups.live(&id);
+    let mut live = state.backups.live(&id);
     let (job, log) = state
         .db
         .call(move |c| {
@@ -396,6 +396,11 @@ pub async fn api_job(
             Ok((j, log))
         })
         .await?;
+    // A job's end is stored a moment before its live state is dropped: a
+    // finished job has none, whenever it is asked.
+    if job.state.is_final() {
+        live = None;
+    }
     Ok(Json(
         serde_json::json!({ "job": job, "progress": progress, "live": live, "log": log }),
     ))
