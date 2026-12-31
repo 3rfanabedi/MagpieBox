@@ -8,6 +8,34 @@ Versions follow [Semantic Versioning](https://semver.org/). Releases before
 
 ## Unreleased
 
+## [1.2.11] - 2026-12-31
+
+No more AF_VSOCK messages on the console of a hub VM.
+
+- **Fixed:** on Debian 13 VMs without a vsock device (Proxmox, KVM, most
+  clouds) the console showed "systemd-ssh-generator: Failed to query local
+  AF_VSOCK CID: Cannot assign requested address" at every boot and every
+  service reload, several times during each install and upgrade. The
+  installer now runs that generator once at the start; if it fails this
+  way, it is turned off (`/etc/systemd/system-generators/systemd-ssh-generator`
+  links to `/dev/null`). It only adds SSH over vsock and a local-only SSH
+  socket, which a hub does not use; the normal SSH server is unchanged. A
+  setting of your own there is left alone, and `--uninstall` puts the
+  generator back. Machines with the agent are not changed: the message
+  there does not come from MagpieBox.
+
+#### Help
+
+- [Troubleshooting: the AF_VSOCK message](docs/guide/troubleshoot.md#installation-and-start)
+  — and the [help home](docs/help/README.md).
+
+#### Upgrading
+
+`sudo mbctl upgrade`: the new installer turns the generator off at its
+start, so this upgrade is already quiet. No database change; agents and
+linked hubs need nothing. A rollback keeps the generator off (delete the
+link to turn it on again).
+
 ## [1.2.10] - 2026-12-31
 
 The hub and its agents keep their memory small, and a fix on the tools

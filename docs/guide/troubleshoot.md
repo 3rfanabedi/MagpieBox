@@ -18,6 +18,16 @@ own page: [runbooks.md](runbooks.md).
 
 ## Installation and start
 
+**The console shows "systemd-ssh-generator: Failed to query local AF_VSOCK
+CID: Cannot assign requested address".** Harmless: Debian 13's systemd
+looks for a vsock device (SSH from the VM's host) at every boot and every
+service reload, and a VM without one (Proxmox, KVM, most clouds) prints
+this. Since 1.2.11 the installer turns that generator off on such a hub;
+SSH is not affected. Upgrade (`sudo mbctl upgrade`), or on an older hub:
+`sudo mkdir -p /etc/systemd/system-generators && sudo ln -s /dev/null
+/etc/systemd/system-generators/systemd-ssh-generator && sudo systemctl
+daemon-reload`.
+
 **The setup page says the token is wrong.** It is in
 `/var/lib/magpiebox/setup-token` (one line, one use). It is removed once
 the first administrator exists; after that, sign in instead.

@@ -282,6 +282,10 @@ if [ "$UNINSTALL" -eq 1 ]; then
     [ -L "$f" ] && case "$(readlink "$f")" in "$LIB/tools/"*) rm -f "$f" ;; esac
   done
   rm -f /etc/apt/sources.list.d/magpiebox-pgdg.sources /etc/apt/preferences.d/magpiebox-pgdg /etc/apt/keyrings/magpiebox-pgdg.asc
+  # systemd-ssh-generator back on, if this script turned it off.
+  if [ -f "$LIB/ssh-generator-off" ] && [ "$(readlink /etc/systemd/system-generators/systemd-ssh-generator 2>/dev/null)" = /dev/null ]; then
+    rm -f /etc/systemd/system-generators/systemd-ssh-generator
+  fi
   rm -rf "$LIB" "$PREFIX/share/magpiebox"
   systemctl daemon-reload
   if [ "$PURGE" -eq 1 ]; then
@@ -342,8 +346,37 @@ if [ "$ROLLBACK" -eq 1 ]; then
 fi
 
 # ------------------------------------------------------------------ packages
+# systemd 256+ runs systemd-ssh-generator at every boot and every
+# `systemctl daemon-reload` (installing packages and services does several).
+# On a VM without a vsock device (Proxmox, KVM, most clouds) it prints
+# "Failed to query local AF_VSOCK CID: Cannot assign requested address" to
+# the console each time. It only adds SSH over vsock and a local-only SSH
+# socket, which a hub does not use; the normal SSH server is untouched. If
+# the generator fails here, it is turned off (a link to /dev/null, the
+# documented way), unless the admin already put something in its place.
+# --uninstall puts it back.
+SSH_GEN=/usr/lib/systemd/system-generators/systemd-ssh-generator
+SSH_GEN_OFF=/etc/systemd/system-generators/systemd-ssh-generator
+SSH_GEN_MARK="$LIB/ssh-generator-off"
+quiet_ssh_generator() {
+  [ -x "$SSH_GEN" ] && [ -d /run/systemd/system ] || return 0
+  { [ -e "$SSH_GEN_OFF" ] || [ -L "$SSH_GEN_OFF" ]; } && return 0
+  local t
+  t=$(mktemp -d)
+  if ! SYSTEMD_LOG_TARGET=console "$SSH_GEN" "$t/a" "$t/b" "$t/c" >"$t/out" 2>&1 \
+     && grep -q 'AF_VSOCK' "$t/out"; then
+    install -d -m 0755 "$(dirname "$SSH_GEN_OFF")" "$LIB"
+    ln -s /dev/null "$SSH_GEN_OFF"
+    : > "$SSH_GEN_MARK"
+    systemctl daemon-reload
+    say "systemd-ssh-generator turned off: no vsock here, it only printed AF_VSOCK errors (SSH is unchanged)"
+  fi
+  rm -rf "$t"
+}
+
 # What this script itself needs before it can fetch and check a release.
 bootstrap_packages() {
+  quiet_ssh_generator
   local need=() p
   for p in curl:curl ssh-keygen:openssh-client gpg:gpg tar:tar unzip:unzip bzip2:bzip2; do
     command -v "${p%%:*}" >/dev/null || need+=("${p#*:}")
